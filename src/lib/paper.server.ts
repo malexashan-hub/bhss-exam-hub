@@ -1,11 +1,8 @@
 /* Reads an uploaded exam paper (page pictures from a PDF or photo, or text and pictures from a Word/text file)
    and returns its multiple-choice questions in order, with formulas, reading passages, figure positions and the paper's "Given" sheet. */
-import { createOpenAI } from "@ai-sdk/openai";
-import { streamText, Output, jsonSchema, NoObjectGeneratedError, type ModelMessage, type UserContent } from "ai";
-import { createLovableAiGatewayRunIdFetch } from "@/lib/ai/run-id.server";
+import { streamResponse, GatewayError } from "@lovable.dev/ai-gateway";
 import { normalizeScanned, readGiven, type ScannedQuestion } from "@/lib/paper";
 
-const GATEWAY = "https://ai.gateway.lovable.dev/v1";
 // GPT-5.6 Terra (GPT-5 Mini replacement) keeps LaTeX and diagram reading at low token cost for full-length papers.
 const MODEL = "openai/gpt-5.6-terra";
 
@@ -51,11 +48,7 @@ GIVEN (data the paper lets students use during the exam):
 Ignore headers, general instructions, school names, page numbers and blank answer sheets.`;
 
 const nullable = (s: object) => ({ anyOf: [s, { type: "null" }] });
-const schema = jsonSchema<{
-  given: string | null;
-  passages: { id: string; text: string }[];
-  questions: { text: string; options: string[]; answer: string | null; answer_evidence: string | null; marks: number; passage_id: string | null; figure: { source: "page" | "embedded"; index: number; x0: number; y0: number; x1: number; y1: number } | null }[];
-}>({
+const schema = {
   type: "object",
   additionalProperties: false,
   required: ["given", "passages", "questions"],
@@ -92,31 +85,32 @@ const schema = jsonSchema<{
       },
     },
   },
-});
+};
 
 export type PaperInput = { fileName: string; subject?: string | undefined; pages?: string[] | undefined; text?: string | undefined; figures?: string[] | undefined };
 
-const jpeg = (b64: string) => ({ type: "image" as const, image: new URL(`data:image/jpeg;base64,${b64}`) });
+type Part = { type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "high" };
+const jpeg = (b64: string): Part => ({ type: "input_image", image_url: `data:image/jpeg;base64,${b64}`, detail: "high" });
 
-function paperContent(input: PaperInput): UserContent {
+function paperContent(input: PaperInput): Part[] {
   const subject = input.subject ? ` Subject: ${input.subject}.` : "";
-  const parts: Exclude<UserContent, string> = [];
+  const parts: Part[] = [];
   if (input.pages?.length) {
-    parts.push({ type: "text", text: `Extract all multiple-choice questions from the exam paper "${input.fileName}".${subject} It has ${input.pages.length} page picture(s), each preceded by its page number.` });
-    input.pages.forEach((p, i) => { parts.push({ type: "text", text: `Page ${i + 1}:` }); parts.push(jpeg(p)); });
+    parts.push({ type: "input_text", text: `Extract all multiple-choice questions from the exam paper "${input.fileName}".${subject} It has ${input.pages.length} page picture(s), each preceded by its page number.` });
+    input.pages.forEach((p, i) => { parts.push({ type: "input_text", text: `Page ${i + 1}:` }); parts.push(jpeg(p)); });
     return parts;
   }
   if (input.text) {
-    parts.push({ type: "text", text: `Extract all multiple-choice questions from the exam paper "${input.fileName}".${subject} Its text follows. In the text, ^(x) means superscript and _(x) means subscript.` });
-    parts.push({ type: "text", text: input.text });
-    input.figures?.forEach((f, i) => { parts.push({ type: "text", text: `[FIGURE ${i + 1}]:` }); parts.push(jpeg(f)); });
+    parts.push({ type: "input_text", text: `Extract all multiple-choice questions from the exam paper "${input.fileName}".${subject} Its text follows. In the text, ^(x) means superscript and _(x) means subscript.` });
+    parts.push({ type: "input_text", text: input.text });
+    input.figures?.forEach((f, i) => { parts.push({ type: "input_text", text: `[FIGURE ${i + 1}]:` }); parts.push(jpeg(f)); });
     return parts;
   }
   throw new Error("This file type can't be read. Upload a PDF, Word (.docx), photo or text file.");
 }
 
 function friendly(err: unknown): Error {
-  const status = (err as { statusCode?: number })?.statusCode;
+  const status = err instanceof GatewayError ? err.httpStatus : (err as { statusCode?: number })?.statusCode;
   console.error("Paper scan failed", status, err instanceof Error ? err.message : err);
   if (status === 429) return new Error("The paper reader is busy. Please try again in a minute.");
   if (status === 402) return new Error("The paper reader has run out of AI credits. Please tell the IT Admin.");
@@ -129,41 +123,26 @@ export type ScannedPaper = { questions: ScannedQuestion[]; given: string | null 
 const readPaper = (parsed: unknown): ScannedPaper => ({ questions: normalizeScanned(parsed), given: readGiven(parsed) });
 
 export async function scanPaper(input: PaperInput): Promise<ScannedPaper> {
-  const key = process.env["LOVABLE_API_KEY"];
-  if (!key) throw new Error("Paper scanning is not configured.");
   const content = paperContent(input);
-  const runIdFetch = createLovableAiGatewayRunIdFetch();
-  const provider = createOpenAI({
-    baseURL: GATEWAY,
-    apiKey: key,
-    headers: { "Lovable-API-Key": key, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
-    fetch: runIdFetch.fetch,
-  });
-  let streamError: unknown;
-  const result = streamText({
-    model: provider.responses(MODEL),
-    instructions: INSTRUCTIONS,
-    messages: [{ role: "user", content } satisfies ModelMessage],
-    output: Output.object({ schema }),
-    onError: ({ error }) => { streamError = error; },
-    providerOptions: {
-      openai: {
-        forceReasoning: true,
-        reasoningEffort: "low",
-        reasoningSummary: "auto",
-        store: false,
-        include: ["reasoning.encrypted_content"],
-      },
-    },
-  });
+  let text = "";
   try {
-    const output = await result.output;
-    return readPaper(output);
-  } catch (err) {
-    if (NoObjectGeneratedError.isInstance(err) && err.text) {
-      try { return readPaper(JSON.parse(err.text)); } catch { /* fall through */ }
+    const stream = await streamResponse({
+      model: MODEL,
+      instructions: INSTRUCTIONS,
+      input: [{ role: "user", content }],
+      text: { format: { type: "json_schema", name: "exam_paper", schema, strict: true } },
+      reasoning: { effort: "low" },
+    });
+    for await (const ev of stream) {
+      if (ev.type === "response.output_text.delta") text += ev.delta;
+      else if (ev.type === "response.output_text.done") text = ev.text;
     }
-    if (streamError || (err as { statusCode?: number })?.statusCode) throw friendly(streamError ?? err);
+  } catch (err) {
+    throw friendly(err);
+  }
+  try {
+    return readPaper(JSON.parse(text));
+  } catch (err) {
     console.error("Paper scan produced no questions", err);
     throw new Error("The paper could not be read clearly. Try a clearer PDF or photo.");
   }
