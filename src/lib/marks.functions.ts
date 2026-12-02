@@ -11,7 +11,7 @@ async function admin() {
 const pass = z.string().min(1).max(200);
 const tid = z.string().max(30);
 
-export type MarksColumn = { key: string; kind: "exam" | "quiz" | "manual"; label: string; title: string; max: number; createdAt: string; testId?: string };
+export type MarksColumn = { key: string; kind: "exam" | "quiz" | "manual"; label: string; title: string; max: number; createdAt: string; testId?: string; round?: number };
 
 /** One table of the teacher's own students: Director exam papers of their subject, their class quizzes and hand-recorded tests. */
 export const teacherMarksTable = createServerFn({ method: "POST" })
@@ -44,7 +44,7 @@ export const teacherMarksTable = createServerFn({ method: "POST" })
         const key = `exam:${a.bank_id}:${a.round}`;
         if (!marks[key]) {
           marks[key] = {};
-          columns.push({ key, kind: "exam", label: `Exam R${a.round}`, title: b.title, max: (b.questions as Question[]).reduce((s, q) => s + q.marks, 0), createdAt: a.submitted_at ?? "" });
+          columns.push({ key, kind: "exam", round: a.round, label: `Exam R${a.round}`, title: b.title, max: (b.questions as Question[]).reduce((s, q) => s + q.marks, 0), createdAt: a.submitted_at ?? "" });
         }
         marks[key]![a.student_code] = a.score ?? 0;
       }

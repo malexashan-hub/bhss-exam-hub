@@ -241,3 +241,79 @@ body.student-portal #lovable-badge {
   color: var(--color-primary); transition: all .2s;
   &:hover { background: color-mix(in oklab, var(--color-primary) 12%, transparent); }
 }
+
+/* ---------- Student portal: liquid glass (page cards, header, status containers only — never the A–D choices) ---------- */
+:root {
+  --ice: oklch(0.86 0.12 210);
+  --indigo: oklch(0.62 0.17 275);
+  --glass-fill: linear-gradient(145deg, oklch(0.3 0.05 255 / 0.42), oklch(0.2 0.05 270 / 0.32));
+  --glass-edge: linear-gradient(135deg, oklch(0.86 0.12 210 / 0.55), oklch(0.62 0.17 275 / 0.35) 45%, oklch(0.86 0.12 210 / 0.12));
+  --glass-shadow: inset 0 1px 0 oklch(1 0 0 / 0.09), 0 18px 40px -22px oklch(0.62 0.17 275 / 0.55), 0 0 30px -18px oklch(0.86 0.12 210 / 0.6);
+}
+@theme inline {
+  --color-ice: var(--ice);
+  --color-indigo: var(--indigo);
+}
+body.student-portal .glass,
+body.student-portal .tile {
+  position: relative;
+  background: var(--glass-fill);
+  backdrop-filter: blur(12px) saturate(150%);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  box-shadow: var(--glass-shadow);
+  transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s, border-color .35s;
+}
+body.student-portal .glass::before,
+body.student-portal .tile::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: var(--glass-edge);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+body.student-portal .tile:hover { box-shadow: var(--glass-shadow), 0 0 0 1px oklch(0.86 0.12 210 / 0.25); }
+@utility liquid-header {
+  background: linear-gradient(180deg, oklch(0.22 0.05 262 / 0.7), oklch(0.18 0.05 268 / 0.55));
+  backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: 0 1px 0 oklch(0.86 0.12 210 / 0.25), 0 12px 30px -24px oklch(0.62 0.17 275 / 0.8);
+}
+@utility glass-pill {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  border-radius: 9999px; padding: 0.25rem 0.7rem; font-size: 0.75rem;
+  background: oklch(0.86 0.12 210 / 0.08);
+  border: 1px solid oklch(0.86 0.12 210 / 0.35);
+  box-shadow: 0 0 14px -6px oklch(0.86 0.12 210 / 0.7);
+  backdrop-filter: blur(12px);
+}
+@utility net-pill {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  border-radius: 9999px; padding: 0.25rem 0.7rem; font-size: 0.72rem; font-weight: 600;
+  backdrop-filter: blur(12px);
+  animation: net-pill-in .35s ease-out;
+}
+@utility net-pill-offline {
+  color: var(--color-warning);
+  background: color-mix(in oklab, var(--color-warning) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--color-warning) 45%, transparent);
+}
+@utility net-pill-online {
+  color: var(--color-success);
+  background: color-mix(in oklab, var(--color-success) 14%, transparent);
+  border: 1px solid color-mix(in oklab, var(--color-success) 55%, transparent);
+  box-shadow: 0 0 16px -4px var(--color-success);
+}
+@keyframes net-pill-in { from { opacity: 0; transform: translateY(-3px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* ---------- IT Admin mission control terminal ---------- */
+@utility terminal {
+  background: oklch(0.11 0.03 262 / 0.92);
+  border: 1px solid oklch(0.86 0.12 210 / 0.3);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 30px -10px oklch(0.86 0.12 210 / 0.25), 0 0 24px -14px oklch(0.86 0.12 210 / 0.7);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem; line-height: 1.6;
+}
+@utility terminal-glow {
+  color: var(--ice);
+  text-shadow: 0 0 6px oklch(0.86 0.12 210 / 0.7);
+}

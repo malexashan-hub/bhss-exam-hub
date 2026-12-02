@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import * as XLSX from "xlsx";
 import { ScanFace, Trash2, RefreshCw, Pencil, Download, LockKeyhole, Search, X, Save, Users, BookOpen, Copy, BadgeCheck, KeyRound, Upload, UserPlus, RotateCcw } from "lucide-react";
 import { Btn, Avatar } from "@/components/Shell";
-import { adminDirectory, adminDeleteStudent, adminEditName, adminEditStudent, adminSetRegistration, adminUploadRoster, adminAddRosterStudent, adminResetFace, adminDeletePerson, adminEditTeacher, adminResetResultPin, adminSetStaffVisibility, adminApproveAction } from "@/lib/students.functions";
+import { adminDirectory, adminDeleteStudent, adminEditName, adminEditStudent, adminSetRegistration, adminUploadRoster, adminAddRosterStudent, adminResetFace, adminDeletePerson, adminEditTeacher, adminResetResultPin, adminSetStaffVisibility, adminApproveAction, adminClearDeviceBinding } from "@/lib/students.functions";
 import { academicYear, SUBJECTS, STAFF_PAGES, matchesClassFilter, classFilterOptions, type TeacherDetails, type StudentDetails } from "@/lib/admin-rules";
 import { EyeOff, Eye } from "lucide-react";
 import { adminResetStaffPassword } from "@/lib/exam.functions";
@@ -11,8 +11,9 @@ import { matchesPerson } from "@/lib/results";
 import { TeacherRosterTools } from "@/components/TeacherRosterTools";
 import { Toggle } from "@/components/Shell";
 import { TelegramBotPanel } from "@/components/TelegramBotPanel";
-import { Bot, Activity } from "lucide-react";
+import { Bot, Activity, Server, Smartphone } from "lucide-react";
 import { LiveMonitor } from "@/components/LiveMonitor";
+import { ServerControl } from "@/components/ServerControl";
 
 type Directory = Awaited<ReturnType<typeof adminDirectory>>;
 const PAGE_LABEL: Record<string, string> = { director: "Director", "it-admin": "IT Admin", teacher: "Teachers" };
@@ -71,7 +72,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
   const [staffMsg, setStaffMsg] = useState("");
   const [resetTeacher, setResetTeacher] = useState("");
   const [directory, setDirectory] = useState(initial);
-  const [view, setView] = useState<"registered" | "students" | "teachers" | "bot" | "monitor">("registered");
+  const [view, setView] = useState<"registered" | "students" | "teachers" | "bot" | "monitor" | "server">("registered");
   const [query, setQuery] = useState("");
   const [stream, setStream] = useState("all");
   const [selected, setSelected] = useState<string | null>(null);
@@ -86,6 +87,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
   const editStudent = useServerFn(adminEditStudent);
   const [studentDetails, setStudentDetails] = useState<(StudentDetails & { registeredLocal: string }) | null>(null);
   const resetPin = useServerFn(adminResetResultPin);
+  const clearBinding = useServerFn(adminClearDeviceBinding);
   const setVisibility = useServerFn(adminSetStaffVisibility);
   const [pinFor, setPinFor] = useState<Person | null>(null);
 
@@ -181,9 +183,9 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
       </div>
     </div>
     <div role="tablist" aria-label="School directory" className="mb-5 flex flex-wrap gap-2">
-      {([{ key: "registered", label: "Registered students", icon: ScanFace }, { key: "students", label: "Student List", icon: Users }, { key: "teachers", label: "Teachers", icon: BookOpen }, { key: "bot", label: "Telegram Bot", icon: Bot }, { key: "monitor", label: "Live Sign-in Monitor", icon: Activity }] as const).map((t) => <Btn key={t.key} role="tab" aria-selected={view === t.key} variant={view === t.key ? "primary" : "ghost"} onClick={() => { setView(t.key); setSelected(null); setQuery(""); setStream("all"); setMessage(""); }}><t.icon className="h-4 w-4" />{t.label}</Btn>)}
+      {([{ key: "registered", label: "Registered students", icon: ScanFace }, { key: "students", label: "Student List", icon: Users }, { key: "teachers", label: "Teachers", icon: BookOpen }, { key: "bot", label: "Telegram Bot", icon: Bot }, { key: "monitor", label: "Live Sign-in Monitor", icon: Activity }, { key: "server", label: "Server Control", icon: Server }] as const).map((t) => <Btn key={t.key} role="tab" aria-selected={view === t.key} variant={view === t.key ? "primary" : "ghost"} onClick={() => { setView(t.key); setSelected(null); setQuery(""); setStream("all"); setMessage(""); }}><t.icon className="h-4 w-4" />{t.label}</Btn>)}
     </div>
-    {view === "monitor" ? <LiveMonitor passcode={passcode} /> : view === "bot" ? <TelegramBotPanel passcode={passcode} /> : <>
+    {view === "server" ? <ServerControl passcode={passcode} /> : view === "monitor" ? <LiveMonitor passcode={passcode} /> : view === "bot" ? <TelegramBotPanel passcode={passcode} /> : <>
     <div className="mb-4 flex flex-wrap items-center gap-3">
       <div className="relative w-full max-w-sm"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><input aria-label="Search directory" className="field pl-9" placeholder="Search name or ID" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
       <select aria-label="Filter by stream and section" className="field w-auto max-w-full" value={stream} onChange={(e) => setStream(e.target.value)}><option value="all">All streams &amp; sections</option>{filterOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
@@ -258,6 +260,13 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
               finally { setBusy(false); }
             }}><RotateCcw className="h-4 w-4" />Reset face verification</Btn>
             <Btn variant="ghost" disabled={busy} onClick={() => { setPinFor(picked); setError(""); setMessage(""); }}><KeyRound className="h-4 w-4" />Reset result passcode</Btn>
+            <Btn variant="ghost" disabled={busy} onClick={async () => {
+              if (!confirm(`Clear ${picked.name}'s device binding? Their old phone will let another student sign in again. Use this when the phone broke or changed.`)) return;
+              setBusy(true); setError("");
+              try { await clearBinding({ data: { passcode, id: picked.id } }); setMessage(`Device binding cleared for ${picked.name}.`); }
+              catch (e) { setError(e instanceof Error ? e.message : "Could not clear the device binding."); }
+              finally { setBusy(false); }
+            }}><Smartphone className="h-4 w-4" />Clear Device Binding</Btn>
             <Btn variant="danger" disabled={busy} onClick={async () => {
               if (!confirm(`Clear ${picked.name}'s registration photo? Their school identity and saved marks will remain.`)) return;
               setBusy(true); setError("");

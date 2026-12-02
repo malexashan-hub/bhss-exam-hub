@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PaperPdfButton } from "@/components/PaperPdfButton";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -140,6 +141,7 @@ function Console({ pass, onPass }: { pass: string; onPass: (p: string) => void }
               <Btn variant="ghost" disabled={s.examLive} onClick={() => act(() => update({ data: { passcode: pass, activeBankId: b.id } }))} className={`min-w-0 flex-1 justify-start p-3 text-left ${isActive(b.id) ? "border-primary bg-primary/10" : ""}`}>
                 <span className="min-w-0"><span className="block break-words font-semibold">{b.title}</span><span className="block text-xs text-muted-foreground">{b.subject} · {b.count} questions{isActive(b.id) ? " · ACTIVE" : ""}</span></span>
               </Btn>
+              <PaperPdfButton compact role="director" passcode={pass} bankId={b.id} />
               <Btn variant="ghost" className="shrink-0 px-2" title={`Remove ${b.title} from queue`} aria-label={`Remove ${b.title} from queue`} disabled={s.examLive && isActive(b.id)} onClick={() => confirm(`Remove ${b.title} from the queue? Saved marks and the teacher's paper remain.`) && act(() => removeBank({ data: { passcode: pass, id: b.id } }))}><Trash2 className="h-4 w-4" /></Btn>
             </div>)}
             {!d.banks.some(b => b.stream === queueStream) && <p className="text-sm text-muted-foreground">No queued exams for {queueStream}.</p>}

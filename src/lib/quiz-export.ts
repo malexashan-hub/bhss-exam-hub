@@ -7,6 +7,17 @@ export function marksColumnsFor<T extends { kind: Exclude<MarksCategory, "all"> 
   return columns.filter((column) => category === "all" || column.kind === category);
 }
 
+export type RoundFilter = "all" | number;
+/** Rounds that have Director exam marks, oldest first, for the [All Rounds] [Round 1] … selector. */
+export function marksRounds<T extends { round?: number | undefined }>(columns: T[]) {
+  return [...new Set(columns.map((c) => c.round).filter((r): r is number => typeof r === "number"))].sort((a, b) => a - b);
+}
+/** A chosen round keeps only that round's Director exam columns, so the table, totals and Excel all match it. */
+export function marksColumnsForRound<T extends { kind: Exclude<MarksCategory, "all">; round?: number | undefined }>(columns: T[], category: MarksCategory, round: RoundFilter) {
+  const inCategory = marksColumnsFor(columns, category);
+  return round === "all" ? inCategory : inCategory.filter((c) => c.kind === "exam" && c.round === round);
+}
+
 type Attempt = { code: string; name: string; section: string; status: string; score: number | null; total: number | null; submittedAt: string | null };
 export type ExportQuiz = { id: string; title: string; subject: string; createdAt: string; marks: number; attempts: Attempt[] };
 

@@ -1,14 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Lock, Maximize, Flag, ChevronLeft, ChevronRight, AlertTriangle, Trophy, LogOut, ShieldCheck, UserPlus, LogIn, BadgeCheck, Copy, ClipboardList, BarChart3, WifiOff, KeyRound, LifeBuoy, Sparkles, Calculator, X, Smartphone, RefreshCw, Share } from "lucide-react";
+import { Lock, Maximize, Flag, ChevronLeft, ChevronRight, AlertTriangle, Trophy, LogOut, ShieldCheck, UserPlus, LogIn, BadgeCheck, Copy, ClipboardList, BarChart3, WifiOff, KeyRound, LifeBuoy, Sparkles, Calculator, X, Smartphone, Share } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Shell, Panel, Btn } from "@/components/Shell";
 import { LiveCamera } from "@/components/LiveCamera";
 import { MathText, PassageBox, FigureImage, GivenSheet } from "@/components/MathText";
 import { canTakeStream } from "@/lib/admin-rules";
 import { fmt } from "@/lib/identity";
-import { HEARTBEAT_MS, HELP_COOLDOWN_SEC, ANSWER_SYNC_DEBOUNCE_MS, OFFLINE_FREEZE_DELAY_MS } from "@/lib/exam-timing";
+import { HEARTBEAT_MS, HELP_COOLDOWN_SEC, ANSWER_SYNC_DEBOUNCE_MS } from "@/lib/exam-timing";
 import { enterFullscreen, exitFullscreen, inFullscreen, fullscreenSupported, FULLSCREEN_EVENTS } from "@/lib/fullscreen";
 import { usePublicState } from "@/lib/live";
 import { studentExam, studentSync, studentFlag, studentResults, studentHelp } from "@/lib/exam.functions";
@@ -20,6 +20,7 @@ import { detectTelegram, detectWebExamBlocked, isInstalledApp, isIosDevice } fro
 import { APP_DOWNLOAD_PATH } from "@/lib/telegram-bot";
 import { registerStudent, loginStudent, studentPing, studentSignOut, type PublicStudent } from "@/lib/students.functions";
 import { staffUnlockWebExam, studentUseWebPermission } from "@/lib/exam.functions";
+import { readDeviceBinding, writeDeviceBinding } from "@/lib/device-binding";
 import { clientInfo, webBypassActive, nextHeartbeatDelay, syncPlan } from "@/lib/room-rules";
 
 /* Emergency web access granted on this phone by a teacher/IT Admin passcode, remembered per student. */
@@ -314,12 +315,13 @@ function Login({ onLogin, onBack }: { onLogin: (s: PublicStudent, pin: string) =
       busyRef.current = true; setErr(""); setBusy(true);
       try {
         const saved = readStoredSession();
+        const bound = readDeviceBinding();
         const reuseToken = saved?.token && saved.id.toUpperCase() === id.trim().toUpperCase() ? saved.token : undefined;
         const r = await Promise.race([
-          login({ data: { id, pin, client: currentClient(), ...(reuseToken ? { token: reuseToken } : {}) } }),
+          login({ data: { id, pin, client: currentClient(), ...(reuseToken ? { token: reuseToken } : {}), ...(bound ? { bound } : {}) } }),
           new Promise<never>((_, rej) => setTimeout(() => rej(new Error("TIMEOUT")), 15000)),
         ]);
-        if (r.ok) { writeBypass(r.student.id, r.webBypassUntil); onLogin(r.student, pin); } else setErr(r.error);
+        if (r.ok) { writeDeviceBinding(r.student.id, r.student.name); writeBypass(r.student.id, r.webBypassUntil); onLogin(r.student, pin); } else setErr(r.error);
       } catch (e) {
         setErr(e instanceof Error && e.message === "TIMEOUT" ? "Connection took too long. Please tap Sign in again." : "Could not sign in. Check your internet and try again.");
       } finally { busyRef.current = false; setBusy(false); }
@@ -328,7 +330,7 @@ function Login({ onLogin, onBack }: { onLogin: (s: PublicStudent, pin: string) =
       <h2 className="font-semibold">Student sign in</h2>
       <input className="field font-mono uppercase" placeholder="Student ID e.g. BH-12A-4821" value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" required aria-label="Student ID" />
       <input className="field font-mono tracking-widest" type="password" inputMode="numeric" autoComplete="current-password" pattern="\d{4,6}" maxLength={6} placeholder="Your passcode" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required aria-label="Passcode" />
-      {err && <p className="text-xs text-destructive">{err}</p>}
+      {err && <p role="alert" className={/registered to/.test(err) ? "flex items-start gap-2 rounded-xl border border-destructive/50 bg-destructive/10 p-3 text-left text-xs text-destructive" : "text-xs text-destructive"}>{/registered to/.test(err) && <Lock className="mt-0.5 h-4 w-4 shrink-0" />}{err}</p>}
       <Btn className="w-full" disabled={busy}>{busy ? "Checking…" : "Sign in"}</Btn>
       <button type="button" onClick={onBack} className="text-xs text-muted-foreground hover:text-foreground">← Back</button>
     </form>
@@ -357,7 +359,7 @@ function Register({ onDone, onBack }: { onDone: (s: PublicStudent, pin?: string)
       <p className="text-xs text-warning">Write this ID down. You need your name and this ID to sign in.</p>
       <div className="flex gap-2">
         <Btn variant="ghost" className="flex-1" onClick={() => navigator.clipboard?.writeText(issued.id)}><Copy className="h-4 w-4" />Copy</Btn>
-        <Btn className="flex-1" onClick={() => onDone(issued, f.resultPin)}>Continue</Btn>
+        <Btn className="flex-1" onClick={() => { if (!readDeviceBinding()) writeDeviceBinding(issued.id, issued.name); onDone(issued, f.resultPin); }}>Continue</Btn>
       </div>
     </div>
   );
@@ -457,7 +459,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   const maxWarn = isQuiz ? QUIZ_MAX_WARNINGS : MAX_VIOLATIONS;
   const load = (a: { data: { name: string; id: string; token: string; room?: string } }): Promise<Paper> => quizId ? loadQuiz({ data: { ...a.data, quizId } }) : loadExam(a);
   type SyncIn = { name: string; id: string; token: string; answers: Record<string, number>; current?: number; violation?: "fullscreen" | "focus"; submit?: boolean; connectionLost?: boolean };
-  type SyncOut = { pauseReason: string | null; paused: boolean; status: string; violations: number; secondsLeft: number; timeUp: boolean; review?: { score: number; total: number; correct: Record<string, number> } };
+  type SyncOut = { pauseReason: string | null; paused: boolean; status: string; violations: number; secondsLeft: number; timeUp: boolean; trafficPaused?: boolean; review?: { score: number; total: number; correct: Record<string, number> } };
   const sync = (a: { data: SyncIn }): Promise<SyncOut> => quizId ? syncQuiz({ data: { ...a.data, quizId } }) : syncExam(a);
   const quizRequest = useServerFn(studentQuizRequest);
   const [roomNeeded, setRoomNeeded] = useState(false);
@@ -473,21 +475,17 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   const [syncWarning, setSyncWarning] = useState(false);
   const [sessionLost, setSessionLost] = useState(false);
   const offlineRef = useRef(false);
-  const offlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Unlimited offline mode: losing internet never freezes or blocks the paper. The timer keeps running, answers stay on
+  // this device, and everything syncs in one batch when the connection returns.
+  const [synced, setSynced] = useState(false);
+  const syncedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Master traffic gate from IT Admin: devices stop polling and keep answers locally until it opens again.
+  const [gated, setGated] = useState(false);
+  const gatedRef = useRef(false);
+  const lastProbeRef = useRef(0);
   const goOffline = () => {
-    if (isQuiz) { setSyncWarning(true); return; }
-    if (offlineRef.current || offlineTimerRef.current) return;
-    setSyncWarning(true);
-    offlineTimerRef.current = setTimeout(() => {
-      offlineTimerRef.current = null;
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        offlineRef.current = true;
-        setOffline(true);
-      }
-    }, OFFLINE_FREEZE_DELAY_MS);
-  };
-  const clearOfflineTimer = () => {
-    if (offlineTimerRef.current) { clearTimeout(offlineTimerRef.current); offlineTimerRef.current = null; }
+    if (offlineRef.current) return;
+    offlineRef.current = true; setOffline(true); setSynced(false);
   };
   const pausedRef = useRef(paused); pausedRef.current = paused;
   const [paper, setPaper] = useState<Paper | null>(null);
@@ -536,8 +534,13 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     if (heartbeat && (syncingRef.current || queuedRef.current)) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       goOffline();
-      if (extra.submit) setErr("No internet connection. Wait for signal and tap Submit again — your answers are saved on this phone.");
+      if (extra.submit) setErr("No internet connection. Wait for signal and tap Submit again — your answers are saved on this device.");
       return;
+    }
+    // While the Admin traffic gate is closed, only a slow probe (and a final submission) reaches the server.
+    if (gatedRef.current && !extra.submit) {
+      if (!heartbeat || Date.now() - lastProbeRef.current < 60_000) return;
+      lastProbeRef.current = Date.now();
     }
     if (syncingRef.current) {
       // Coalesce overlapping syncs so slow mobile data never queues a storm of duplicate requests.
@@ -552,10 +555,16 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     syncingRef.current = true;
     try {
       // After any loss of contact the server freezes the timer at the last moment it heard from this device.
-      const wasOffline = !isQuiz && offlineRef.current;
-      const r = await sync({ data: { ...who, answers: answersRef.current, current: idxRef.current, ...(wasOffline ? { connectionLost: true } : extra) } });
-      clearOfflineTimer();
+      const wasOffline = offlineRef.current;
+      const wasGated = gatedRef.current;
+      const r = await sync({ data: { ...who, answers: answersRef.current, current: idxRef.current, ...extra, ...(wasOffline ? { connectionLost: true } : {}) } });
       setErr(""); setSyncWarning(false); setSessionLost(false); offlineRef.current = false; setOffline(false);
+      gatedRef.current = !!r.trafficPaused; setGated(!!r.trafficPaused);
+      if ((wasOffline || wasGated) && !r.trafficPaused) {
+        setSynced(true);
+        if (syncedTimer.current) clearTimeout(syncedTimer.current);
+        syncedTimer.current = setTimeout(() => setSynced(false), 3000);
+      }
       setViolations(r.violations); setLeft(r.secondsLeft); setPaused(r.paused); setPauseReason(r.pauseReason);
       if ("review" in r && r.review) setReview(r.review);
       if (r.status !== "in_progress") {
@@ -572,7 +581,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
         const net = !navigator.onLine || !(e instanceof Error) || /fetch|network|load failed|failed to|timeout|aborted/i.test(msg);
         if (net) {
           setSyncWarning(true);
-          if (!navigator.onLine) goOffline();
+          goOffline();
           if (extra.submit) setErr("Connection slow — could not submit yet. Tap Submit again once signal returns.");
         } else {
           setErr(msg || "Could not save.");
@@ -592,9 +601,10 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   // Detect power/internet loss the instant the browser reports it, not after the next save.
   useEffect(() => {
     const down = () => goOffline();
-    const up = () => { clearOfflineTimer(); void push(); };
+    // Back online: wait a short random moment so a whole room reconnecting at once does not hit the server together.
+    const up = () => { setTimeout(() => { void push(); }, Math.floor(Math.random() * Math.min(planRef.current.jitterMs, 4000))); };
     window.addEventListener("offline", down); window.addEventListener("online", up);
-    return () => { clearOfflineTimer(); if (debounceRef.current) clearTimeout(debounceRef.current); window.removeEventListener("offline", down); window.removeEventListener("online", up); };
+    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); window.removeEventListener("offline", down); window.removeEventListener("online", up); };
   }, []);
 
   const openExam = (roomCode?: string) => load({ data: { ...who, ...(roomCode ? { room: roomCode } : {}) } }).then((p) => {
@@ -602,6 +612,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
       setErr("");
       backupKey.current = `bh-exam-backup-${p.attemptId}`;
       planRef.current = p.sync ?? syncPlan(40);
+      gatedRef.current = !!p.trafficPaused; setGated(!!p.trafficPaused);
       let saved: { answers?: Record<string, number>; idx?: number } = {};
       try { saved = JSON.parse(localStorage.getItem(backupKey.current) ?? "{}"); } catch { /* ignore */ }
       const startAt = Math.min(Math.max(0, saved.idx ?? p.currentQuestion ?? 0), Math.max(0, p.paper.length - 1));
@@ -622,7 +633,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     const t = setInterval(() => { openExam().catch(() => { /* keep waiting */ }); }, 4000);
     return () => clearInterval(t);
   }, [ended]);
-  useEffect(() => { const t = setInterval(() => { if (!pausedRef.current && !offlineRef.current) setLeft((l) => Math.max(0, l - 1)); }, 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(() => { if (!pausedRef.current) setLeft((l) => Math.max(0, l - 1)); }, 1000); return () => clearInterval(t); }, []);
   const planRef = useRef({ heartbeatMs: HEARTBEAT_MS, jitterMs: 3000 });
   useEffect(() => {
     // Each heartbeat waits the cohort's interval plus fresh random jitter, so large classes never sync in the same instant.
@@ -763,19 +774,22 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
           </div>
         </div>
       )}
-      <div className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-xl">
+      <div className="liquid-header sticky top-0 z-30 border-b border-border transition-colors">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4 sm:py-3">
           <img src="/school-logo.jpg" alt="" className="h-9 w-9 rounded-full" />
           <div className="text-sm"><div className="font-semibold">{paper.title}</div><div className="text-xs text-muted-foreground">{student.id} · {answeredCount}/{paper.paper.length} answered</div></div>
-          <span className={`rounded-full border border-border px-2.5 py-1 font-mono text-sm font-bold lg:hidden ${left < 300 ? "text-destructive" : "text-primary"}`} aria-label="Time left">{fmt(left)}</span>
-          <span className={`ml-auto flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${violations ? "border-destructive/50 text-destructive" : "border-accent/40 text-accent"}`}><AlertTriangle className="h-3.5 w-3.5" />{violations}/{maxWarn} warnings</span>
+          <span className={`glass-pill font-mono text-sm font-bold lg:hidden ${left < 300 ? "text-destructive" : "text-primary"}`} aria-label="Time left">{fmt(left)}</span>
+          <span className={`ml-auto flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs backdrop-blur-md transition-colors ${violations ? "border-destructive/50 text-destructive" : "border-accent/40 text-accent"}`}><AlertTriangle className="h-3.5 w-3.5" />{violations}/{maxWarn} warnings</span>
+          {(offline || gated) && !synced && <span role="status" className="net-pill net-pill-offline"><WifiOff className="h-3.5 w-3.5" />{gated && !offline ? "Server paused · Answers saved on your device" : "Offline · Answers saved on your device"}</span>}
+          {synced && <span role="status" className="net-pill net-pill-online"><ShieldCheck className="h-3.5 w-3.5" />Online · All answers synced</span>}
           {paper.practice && <span className="rounded-full border border-warning/50 px-2.5 py-1 text-xs text-warning">Practice</span>}
           {paper.given && <Btn variant="ghost" className="px-3" onClick={() => setShowGiven(true)} title="Values, formulas and tables you may use" aria-label="Open the Given sheet"><Calculator className="h-4 w-4 text-primary" /><span>Given</span></Btn>}
           {<Btn variant="ghost" className="px-3" disabled={help !== "idle"} onClick={askHelp} title={isQuiz ? "Ask your teacher for help" : "Ask the Director for help"} aria-label={isQuiz ? "Ask your teacher for help" : "Ask the Director for help"}><LifeBuoy className={`h-4 w-4 ${help === "sent" ? "text-accent" : "text-warning"}`} /><span>{help === "sent" ? "Help sent" : help === "sending" ? "Sending…" : "Help"}</span></Btn>}
           <Btn variant="accent" onClick={() => setAskSubmit(true)}>Submit</Btn>
         </div>
         {help === "sent" && <p role="status" className="border-t border-border bg-accent/10 px-3 py-1.5 text-center text-xs text-accent">{isQuiz ? "Your teacher" : "The Director"} has your name and ID and your help request. Stay in your seat — your time keeps running.</p>}
-        {syncWarning && !offline && !paused && <p role="status" className="border-t border-border bg-warning/10 px-3 py-1.5 text-center text-xs text-warning">Slow or offline connection — keep answering, your choices are saved on this device and will sync automatically.</p>}
+        {gated && <p role="status" className="border-t border-border bg-warning/10 px-3 py-1.5 text-center text-xs text-warning">Exam server traffic paused by Admin — continue working offline. Your answers are kept on this device.</p>}
+        {syncWarning && !offline && !gated && !paused && <p role="status" className="border-t border-border bg-warning/10 px-3 py-1.5 text-center text-xs text-warning">Slow or offline connection — keep answering, your choices are saved on this device and will sync automatically.</p>}
         {sessionLost && <div role="alert" className="flex flex-wrap items-center justify-center gap-2 border-t border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"><span>Your session changed. Your answers are safely stored on this device.</span><Btn variant="ghost" className="px-2 py-0.5 text-xs" onClick={onReauth}>Sign in again</Btn></div>}
       </div>
       {paused && (
@@ -789,20 +803,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
           </div>
         </div>
       )}
-      {offline && !paused && (
-        <div role="alertdialog" aria-modal="true" aria-labelledby="offline-title" className="fixed inset-0 z-40 flex items-center justify-center bg-background/95 p-4 backdrop-blur-md">
-          <div className="glass max-w-sm space-y-3 p-6 text-center sm:p-8">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-warning/40 bg-warning/10">
-              <WifiOff className="h-8 w-8 text-warning" />
-            </div>
-            <h2 id="offline-title" className="text-xl font-bold">No internet connection</h2>
-            <p className="text-sm text-muted-foreground">Your timer is stopped and your exam is safe. Your answers, question {idx + 1}, and time ({fmt(left)}) are saved on this device.</p>
-            <p className="animate-pulse text-xs text-warning">Waiting for Wi-Fi or mobile data…</p>
-            <Btn className="w-full" onClick={() => push()}><RefreshCw className="h-4 w-4" />Try reconnecting</Btn>
-          </div>
-        </div>
-      )}
-      {fsOk && !isFs && !paused && !offline && (
+      {fsOk && !isFs && !paused && (
         <div role="alertdialog" aria-modal="true" aria-labelledby="fs-title" className="fixed inset-0 z-40 flex items-center justify-center bg-background/95 p-4 backdrop-blur-sm">
           <div className="glass max-w-sm p-6 text-center sm:p-8">
             <Maximize className="mx-auto h-10 w-10 text-destructive" />

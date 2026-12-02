@@ -145,7 +145,7 @@ export const getPublicState = createServerFn({ method: "GET" }).handler(async ()
 /* ---------------- Director ---------------- */
 // With Auto close on, the Director only opens the session; it closes itself after every admitted student submits.
 const AUTO_CLOSE_ONLY = "Auto close is on, so the exam closes by itself after every admitted student submits. To close it yourself, turn Auto close off in Settings first.";
-async function dir(p: string) {
+export async function dir(p: string) {
   requirePasscode(p, await staffPasscode("director"), "Director");
 }
 
@@ -496,7 +496,7 @@ export const studentExam = createServerFn({ method: "POST" })
       id: q.id, text: q.text, marks: q.marks, passage: q.passage ?? null, figureUrl: q.figure ? links[q.figure] ?? null : null,
       choices: shuffle([0, 1, 2, 3], st.student_code + q.id + s.current_round).map((orig) => ({ value: orig, label: q.options[orig] })),
     }));
-    return { sync: syncPlan(s.expected_concurrency), attemptId: att.id, currentQuestion: att.current_question, pauseReason: att.pause_reason, paused: !!att.paused_at && att.status === "in_progress", attemptStatus: att.status, answers: att.answers as Record<string, number>, violations: att.violations, secondsLeft: left, examLive: s.exam_live, title: bank.title, subject: bank.subject, given: bank.given ?? null, practice: att.practice, paper };
+    return { trafficPaused: s.traffic_paused, sync: syncPlan(s.expected_concurrency), attemptId: att.id, currentQuestion: att.current_question, pauseReason: att.pause_reason, paused: !!att.paused_at && att.status === "in_progress", attemptStatus: att.status, answers: att.answers as Record<string, number>, violations: att.violations, secondsLeft: left, examLive: s.exam_live, title: bank.title, subject: bank.subject, given: bank.given ?? null, practice: att.practice, paper };
   });
 
 export const studentSync = createServerFn({ method: "POST" })
@@ -512,41 +512,44 @@ export const studentSync = createServerFn({ method: "POST" })
     const sb = await admin();
     const { data: att } = await sb.from("exam_attempts").select("*").eq("round", s.current_round).eq("bank_id", bank.id).eq("student_code", st.student_code).maybeSingle();
     if (!att) throw new Error("Exam not started.");
+    if (att.status === "in_progress" && att.pause_reason === "connection") {
+      // Offline never freezes an exam: release any older connection pause and keep the original deadline.
+      await sb.from("exam_attempts").update({ paused_at: null, pause_reason: null }).eq("id", att.id).eq("pause_reason", "connection");
+      att.paused_at = null; att.pause_reason = null;
+    }
     const left = attemptLeft(att);
     const paused = !!att.paused_at;
-    if (att.status !== "in_progress") return { pauseReason: null, paused: false, status: att.status, violations: att.violations, secondsLeft: left, examLive: s.exam_live, timeUp: false };
+    const trafficPaused = s.traffic_paused;
+    if (att.status !== "in_progress") return { pauseReason: null, paused: false, status: att.status, violations: att.violations, secondsLeft: left, examLive: s.exam_live, timeUp: false, trafficPaused };
     const mergedAnswers = mergeAnswers(att.answers as Record<string, number>, data.answers);
     let violations = att.violations;
     if (data.violation && !paused) {
       violations += 1;
       if (!att.practice) await sb.from("exam_events").insert({ kind: "violation", student_code: st.student_code, round: s.current_round, message: `${st.full_name} ${data.violation === "fullscreen" ? "left fullscreen" : "switched away from the exam"} (${violations})` });
     }
-    if (data.connectionLost && !paused) {
-      // The timer stops at the last moment the device was in contact, so no time is lost while it was offline.
-      const frozenAt = att.last_seen_at ?? now();
-      await sb.from("exam_attempts").update({ answers: mergedAnswers, current_question: data.current ?? att.current_question, paused_at: frozenAt, pause_reason: "connection", last_seen_at: now() }).eq("id",att.id).eq("status","in_progress");
-      await sb.from("exam_events").insert({ kind: "connection", student_code: st.student_code, round: s.current_round, message: `${st.full_name} lost connection or power — timer frozen, answers saved` });
-      return { pauseReason: "connection", paused: true, status: "in_progress", violations, secondsLeft: secondsLeft(att.deadline_at, Date.parse(frozenAt)), examLive: s.exam_live, timeUp: false };
+    if (data.connectionLost && !att.practice) {
+      // Unlimited offline mode: the timer kept running to the personal deadline; queued answers are merged below.
+      await sb.from("exam_events").insert({ kind: "connection", student_code: st.student_code, round: s.current_round, message: `${st.full_name} worked offline — answers synced on reconnect` });
     }
     const timeUp = !paused && (left <= 0 || !s.exam_live);
     if (att.practice && ((!paused && data.submit) || timeUp)) {
       // Practice: mark it, show the answers straight away, then forget the attempt so nothing official changes and the student can retry.
       const review = practiceReview(bank.questions, mergedAnswers);
       await sb.from("exam_attempts").delete().eq("id", att.id);
-      return { pauseReason: null, paused: false, status: "submitted", violations, secondsLeft: left, examLive: s.exam_live, timeUp, review };
+      return { pauseReason: null, paused: false, status: "submitted", violations, secondsLeft: left, examLive: s.exam_live, timeUp, review, trafficPaused };
     }
     if (shouldBlock(violations) && !att.practice) {
       await finalize(att.id, mergedAnswers, "blocked", violations);
       await sb.from("exam_events").insert({ kind: "blocked", student_code: st.student_code, round: s.current_round, message: `${st.full_name} was auto-submitted and blocked after ${violations} violations` });
-      return { pauseReason: null, paused: false, status: "blocked", violations, secondsLeft: left, examLive: s.exam_live, timeUp: false };
+      return { pauseReason: null, paused: false, status: "blocked", violations, secondsLeft: left, examLive: s.exam_live, timeUp: false, trafficPaused };
     }
     if ((!paused && data.submit) || timeUp) {
       await finalize(att.id, mergedAnswers, "submitted", violations);
-      return { pauseReason: null, paused: false, status: "submitted", violations, secondsLeft: left, examLive: s.exam_live, timeUp };
+      return { pauseReason: null, paused: false, status: "submitted", violations, secondsLeft: left, examLive: s.exam_live, timeUp, trafficPaused };
     }
     const { error: saveError } = await sb.from("exam_attempts").update({ answers: mergedAnswers, violations, last_seen_at: now(), ...(data.current !== undefined ? { current_question: data.current } : {}) }).eq("id", att.id).eq("status", "in_progress");
     if (saveError) throw new Error("Could not save answers. Please retry.");
-    return { pauseReason: att.pause_reason, paused, status: "in_progress", violations, secondsLeft: left, examLive: s.exam_live, timeUp: false };
+    return { pauseReason: att.pause_reason, paused, status: "in_progress", violations, secondsLeft: left, examLive: s.exam_live, timeUp: false, trafficPaused };
   });
 
 export const studentFlag = createServerFn({ method: "POST" })

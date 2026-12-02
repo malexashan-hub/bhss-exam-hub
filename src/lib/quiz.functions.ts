@@ -305,8 +305,8 @@ export const studentQuizOpen = createServerFn({ method: "POST" })
         a = again.data;
       } else a = ins.data;
     }
-    const { data: cfg } = await sb.from("exam_settings").select("expected_concurrency").eq("id", 1).maybeSingle();
-    return { sync: syncPlan(cfg?.expected_concurrency ?? null), attemptId: a.id, currentQuestion: a.current_question, pauseReason: null as string | null, paused: false, attemptStatus: a.status, answers: a.answers as Record<string, number>, violations: a.violations, secondsLeft: a.status === "in_progress" ? remainingSeconds(a.deadline_at) : 0, examLive: q.status === "live", title: q.title, subject: q.subject, given: q.given, practice: false, paper: await paperOf(q, st.student_code) };
+    const { data: cfg } = await sb.from("exam_settings").select("expected_concurrency,traffic_paused").eq("id", 1).maybeSingle();
+    return { trafficPaused: !!cfg?.traffic_paused, sync: syncPlan(cfg?.expected_concurrency ?? null), attemptId: a.id, currentQuestion: a.current_question, pauseReason: null as string | null, paused: false, attemptStatus: a.status, answers: a.answers as Record<string, number>, violations: a.violations, secondsLeft: a.status === "in_progress" ? remainingSeconds(a.deadline_at) : 0, examLive: q.status === "live", title: q.title, subject: q.subject, given: q.given, practice: false, paper: await paperOf(q, st.student_code) };
   });
 
 export const studentQuizSync = createServerFn({ method: "POST" })
@@ -321,7 +321,8 @@ export const studentQuizSync = createServerFn({ method: "POST" })
     const sb = await admin();
     const { data: a } = await sb.from("quiz_attempts").select("*").eq("quiz_id", q.id).eq("student_code", st.student_code).maybeSingle();
     if (!a) throw new Error("Quiz not started.");
-    const base = { pauseReason: null as string | null, paused: false, examLive: q.status === "live" };
+    const { data: gate } = await sb.from("exam_settings").select("traffic_paused").eq("id", 1).maybeSingle();
+    const base = { pauseReason: null as string | null, paused: false, examLive: q.status === "live", trafficPaused: !!gate?.traffic_paused };
     const left = remainingSeconds(a.deadline_at);
     if (a.status !== "in_progress") return { ...base, status: a.status, violations: a.violations, secondsLeft: 0, timeUp: false };
     const mergedAnswers = mergeAnswers(a.answers as Record<string, number>, data.answers);

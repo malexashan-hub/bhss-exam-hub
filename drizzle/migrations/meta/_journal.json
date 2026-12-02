@@ -15,6 +15,13 @@
       "when": 1796253618196,
       "tag": "0001_device_binding_traffic_gate_metrics",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796253994753,
+      "tag": "0002_offline_exam_never_freezes",
+      "breakpoints": true
     }
   ]
 }

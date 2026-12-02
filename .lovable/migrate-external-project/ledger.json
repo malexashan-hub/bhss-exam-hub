@@ -1,0 +1,14 @@
+{
+ "source": "code-archive (class-photo-ledger-main.zip) + 19 CSV table exports + students-photo.zip",
+ "capabilities": [
+  {"capability": "code", "source": "src/, public/, android-app/, vercel.json", "outcome": "migrate", "status": "verified", "next_action": "none"},
+  {"capability": "schema", "source": "drizzle migrations 0000-0002", "outcome": "migrate", "status": "verified", "next_action": "none"},
+  {"capability": "records", "source": "CSV exports", "outcome": "migrate", "status": "verified", "next_action": "116 roster, 106 students with PIN hashes, 9 papers, 1 class test, 18 test attempts, 7 entry permissions, 3 alerts, 93 bot users, 3349 bot messages, 36 broadcasts, settings incl. room codes; session tokens dropped"},
+  {"capability": "staff_credentials", "source": "export (empty)", "outcome": "skip", "status": "verified", "next_action": "passcodes come from secrets"},
+  {"capability": "storage: student-photos, question-figures", "source": "students-photo.zip", "outcome": "migrate", "status": "verified", "next_action": "106 of 106 photos uploaded; question-figures bucket created empty"},
+  {"capability": "secrets", "source": "IT_ADMIN/DIRECTOR/TEACHER passcodes, TELEGRAM_BOT_TOKEN", "outcome": "migrate", "status": "verified", "next_action": "IT Admin sign-in verified"},
+  {"capability": "schedule: auto open/close", "source": "pg_cron trigger", "outcome": "migrate", "status": "verified", "next_action": "armed only while Auto is on"},
+  {"capability": "telegram webhook", "source": "/api/public/telegram/webhook", "outcome": "preserve", "status": "pending", "next_action": "re-register after publish"},
+  {"capability": "cutover", "source": "vercel.json proxy", "outcome": "preserve", "status": "pending", "next_action": "update destination to this project's published URL"}
+ ]
+}

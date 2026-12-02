@@ -1,5 +1,6 @@
 import { ADMIN_ACTIONS, issueCapability, verifyCapability, type AdminAction } from "@/lib/admin-capability";
 import { createServerFn } from "@tanstack/react-start";
+import { deviceBindingBlock } from "@/lib/device-binding";
 import { z } from "zod";
 import { normalizeName, requireRosterName, requireAdminPin } from "@/lib/identity";
 import type { TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
@@ -147,9 +148,15 @@ export const registerStudent = createServerFn({ method: "POST" })
   });
 
 export const loginStudent = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ id: z.string().trim().min(3).max(30), pin: z.string().trim().max(10).optional(), token: z.string().uuid().optional(), room: z.string().trim().max(8).optional(), client: clientSchema.optional() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().trim().min(3).max(30), pin: z.string().trim().max(10).optional(), token: z.string().uuid().optional(), room: z.string().trim().max(8).optional(), client: clientSchema.optional(), bound: z.object({ id: z.string().trim().min(3).max(30), name: z.string().max(100), boundAt: z.string().max(40) }).optional() }).parse(d))
   .handler(async ({ data }) => {
     const sb = await admin();
+    // One device = one student: a device bound to someone else stays blocked until IT Admin clears that binding.
+    if (data.bound && data.bound.id.toUpperCase() !== data.id.toUpperCase()) {
+      const { data: owner } = await sb.from("registered_students").select("full_name,device_binding_reset_at").eq("student_code", data.bound.id.toUpperCase()).maybeSingle();
+      const block = deviceBindingBlock({ ...data.bound, name: owner?.full_name ?? data.bound.name }, data.id, owner ? owner.device_binding_reset_at : new Date().toISOString());
+      if (block) return { ok: false as const, error: block };
+    }
     const { getCookie, setCookie, deleteCookie, getRequestUrl } = await import("@tanstack/react-start/server");
     const guardSecret = process.env["SUPABASE_SERVICE_ROLE_KEY"] ?? process.env["IT_ADMIN_PASSCODE"] ?? "bh-pin-guard";
     const secureCookie = getRequestUrl().protocol === "https:";
@@ -520,5 +527,60 @@ export const adminSetConcurrency = createServerFn({ method: "POST" })
     const sb = await admin();
     const { error } = await sb.from("exam_settings").update({ expected_concurrency: data.level }).eq("id", 1);
     if (error) throw new Error("Could not save the cohort size.");
+    return { ok: true };
+  });
+
+/** IT Admin frees a student's phone binding (broken or replaced phone) so another account may sign in on it. */
+export const adminClearDeviceBinding = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), id: z.string().min(3).max(30) }).parse(d))
+  .handler(async ({ data }) => {
+    checkPasscode(data.passcode);
+    const sb = await admin();
+    const { data: row, error } = await sb.from("registered_students").update({ device_binding_reset_at: new Date().toISOString() }).eq("student_code", data.id.toUpperCase()).select("id").maybeSingle();
+    if (error || !row) throw new Error("Could not clear this student's device binding.");
+    return { ok: true };
+  });
+
+/** IT Admin mission control: database health, recent student requests and the master traffic switch. */
+export const adminServerControl = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200) }).parse(d))
+  .handler(async ({ data }) => {
+    checkPasscode(data.passcode);
+    const sb = await admin();
+    const [metrics, cfg, pings, exams, quizzes] = await Promise.all([
+      sb.rpc("server_metrics"),
+      sb.from("exam_settings").select("traffic_paused,expected_concurrency").eq("id", 1).maybeSingle(),
+      sb.from("registered_students").select("student_code,grade,section,last_ping_at").not("last_ping_at", "is", null).order("last_ping_at", { ascending: false }).limit(25),
+      sb.from("exam_attempts").select("student_code,last_seen_at").not("last_seen_at", "is", null).order("last_seen_at", { ascending: false }).limit(25),
+      sb.from("quiz_attempts").select("student_code,last_seen_at").not("last_seen_at", "is", null).order("last_seen_at", { ascending: false }).limit(25),
+    ]);
+    const m = (metrics.data ?? {}) as { started_at?: string; xact_commit?: number; xact_rollback?: number; connections?: number; active?: number; max_connections?: number };
+    const sections = new Map((pings.data ?? []).map((p) => [p.student_code, `${p.grade}${p.section}`]));
+    const stream = [
+      ...(pings.data ?? []).map((p) => ({ at: p.last_ping_at!, path: "/api/studentPing", code: p.student_code })),
+      ...(exams.data ?? []).map((a) => ({ at: a.last_seen_at!, path: "/api/studentSync", code: a.student_code })),
+      ...(quizzes.data ?? []).map((a) => ({ at: a.last_seen_at!, path: "/api/studentQuizSync", code: a.student_code })),
+    ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30).map((r) => ({ ...r, section: sections.get(r.code) ?? "" }));
+    return {
+      now: new Date().toISOString(),
+      startedAt: m.started_at ?? null,
+      transactions: Number(m.xact_commit ?? 0) + Number(m.xact_rollback ?? 0),
+      connections: Number(m.connections ?? 0),
+      activeConnections: Number(m.active ?? 0),
+      maxConnections: Number(m.max_connections ?? 0),
+      poolSize: 200,
+      trafficPaused: !!cfg.data?.traffic_paused,
+      concurrency: cfg.data?.expected_concurrency ?? null,
+      stream,
+    };
+  });
+
+export const adminSetTraffic = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), paused: z.boolean() }).parse(d))
+  .handler(async ({ data }) => {
+    checkPasscode(data.passcode);
+    const sb = await admin();
+    const { error } = await sb.from("exam_settings").update({ traffic_paused: data.paused, updated_at: new Date().toISOString() }).eq("id", 1);
+    if (error) throw new Error("Could not change the traffic switch.");
     return { ok: true };
   });

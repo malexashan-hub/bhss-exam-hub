@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PaperPdfButton } from "@/components/PaperPdfButton";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { teacherMarksTable, teacherAddTest, teacherSetTestMark, teacherDeleteTest } from "@/lib/marks.functions";
-import { downloadMarksExcel, totalsFor, marksColumnsFor, type MarksCategory } from "@/lib/quiz-export";
+import { downloadMarksExcel, totalsFor, marksColumnsForRound, marksRounds, type MarksCategory, type RoundFilter } from "@/lib/quiz-export";
 import { FileUp, Download, PenSquare, Send, Trash2, Plus, Lock, Save, Flag, KeyRound, LogOut, Table2, Search, Loader2, BookOpen, ImagePlus, X, Sigma, Calculator, ListX, BookCheck } from "lucide-react";
 import { MathText, FigureImage, GivenSheet } from "@/components/MathText";
 import { hasMath } from "@/lib/math-text";
@@ -115,6 +116,7 @@ function Workspace({ auth, onOut, onPassword }: { auth: { tid: string; pw: strin
                     <div className="break-words text-sm font-medium">{b.title}</div>
                     <div className="text-xs text-muted-foreground">{b.subject} · {b.questions.length} questions · <span className={b.status === "draft" ? "text-warning" : "text-accent"}>{b.status === "queued" ? "submitted" : "draft"}</span></div>
                   </button>
+                  <PaperPdfButton compact role="teacher" passcode={auth.pw} teacherId={auth.tid} bankId={b.id} />
                   <button aria-label={`Remove ${b.title}`} title="Remove question bank" className="px-3 text-muted-foreground hover:text-destructive" onClick={() => confirm(`Remove "${b.title}"? It is taken off the Director's queue too. Students' saved marks are kept.`) && run(async () => { await removeBank({ data: { passcode: auth.pw, teacherId: auth.tid, id: b.id } }); if (draft?.id === b.id) setDraft(null); }, "Question bank removed.")}><Trash2 className="h-4 w-4" /></button>
                 </div>
               ))}
@@ -400,6 +402,7 @@ function Marks({ auth }: { auth: { tid: string; pw: string } }) {
   const [tab, setTab] = useState("all"); const [q, setQ] = useState("");
   const [category, setCategory] = useState<MarksCategory>("exam");
   const [picked, setPicked] = useState<string[]>([]);
+  const [round, setRound] = useState<RoundFilter>("all");
   const [adding, setAdding] = useState(false); const [newTitle, setNewTitle] = useState(""); const [newMax, setNewMax] = useState(10);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [confirmDel, setConfirmDel] = useState<string | null>(null);
   if (error) return <p role="alert" className="text-sm text-destructive">{error instanceof Error ? error.message : "Could not load marks."}</p>;
@@ -408,7 +411,8 @@ function Marks({ auth }: { auth: { tid: string; pw: string } }) {
   const sections = [...new Set(data.students.map((s) => s.section))].sort();
   const term = q.trim().toLowerCase().replace(/[\s-]/g, "");
   const rows = data.students.filter((s) => (tab === "all" || s.section === tab) && (!term || `${s.name}${s.code}`.toLowerCase().replace(/[\s-]/g, "").includes(term)));
-  const cols = marksColumnsFor(data.columns, category);
+  const rounds = marksRounds(data.columns);
+  const cols = marksColumnsForRound(data.columns, category, round);
   const maxes = cols.map((c) => c.max);
   const markOf = (k: string, code: string) => data.marks[k]?.[code];
   const exportCols = cols.filter((c) => picked.includes(c.key));
@@ -425,6 +429,9 @@ function Marks({ auth }: { auth: { tid: string; pw: string } }) {
           { kind: "all", label: "All Marks", icon: Table2 },
         ] as const).map((item) => <Btn key={item.kind} role="tab" aria-selected={category === item.kind} type="button" variant={category === item.kind ? "primary" : "ghost"} className="px-3 py-1.5 text-xs" onClick={() => { setCategory(item.kind); setPicked([]); setConfirmDel(null); setAdding(false); }}><item.icon className="h-3.5 w-3.5" />{item.label}</Btn>)}
       </div>
+      {rounds.length > 0 && <div role="tablist" aria-label="Exam rounds" className="mb-3 flex flex-wrap gap-1 rounded-2xl border border-border bg-secondary/50 p-1">
+        {(["all", ...rounds] as RoundFilter[]).map((r) => <button key={String(r)} role="tab" aria-selected={round === r} type="button" onClick={() => { setRound(r); setPicked([]); setConfirmDel(null); if (r !== "all" && (category === "quiz" || category === "manual")) setCategory("exam"); }} className={`rounded-full px-3 py-1.5 text-xs font-medium ${round === r ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{r === "all" ? "All Rounds" : `Round ${r}`}</button>)}
+      </div>}
       <div role="tablist" aria-label="Students" className="mb-3 flex flex-wrap gap-1 rounded-2xl border border-border bg-secondary/50 p-1">
         {["all", ...sections].map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`rounded-full px-3 py-1.5 text-xs font-medium ${tab === t ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{t === "all" ? "All Students" : `Section ${t} · ${streamOf(t)}`}</button>)}
       </div>
