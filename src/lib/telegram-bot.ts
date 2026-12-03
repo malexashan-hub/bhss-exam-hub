@@ -109,10 +109,12 @@ export const PORTAL_SITE = VERCEL_SITE;
  * site, the published site, a custom domain) uses the one stable live address, so "Connect bot"
  * gives the same result wherever it is pressed.
  */
+const PROJECT_ID = "62844dff-65f1-4c44-a6f7-e0f62ed22a7d";
 export function webhookUrlFor(origin: string) {
   const u = new URL(origin);
-  const m = u.hostname.match(/^id-preview--([a-z0-9-]+?)\.(.+)$/i);
-  const host = m ? `project--${m[1]}-dev.${m[2]}` : new URL(LIVE_SITE).hostname;
+  // Only this school's own Lovable preview may redirect the bot; anything else uses the live site.
+  const m = u.hostname.match(/^id-preview--([0-9a-f-]{36})\.lovable\.app$/i);
+  const host = m && m[1] === PROJECT_ID ? `project--${m[1]}-dev.lovable.app` : new URL(LIVE_SITE).hostname;
   return `https://${host}/api/public/telegram/webhook`;
 }
 

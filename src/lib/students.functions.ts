@@ -153,8 +153,8 @@ export const loginStudent = createServerFn({ method: "POST" })
     const sb = await admin();
     // One device = one student: a device bound to someone else stays blocked until IT Admin clears that binding.
     if (data.bound && data.bound.id.toUpperCase() !== data.id.toUpperCase()) {
-      const { data: owner } = await sb.from("registered_students").select("full_name,device_binding_reset_at").eq("student_code", data.bound.id.toUpperCase()).maybeSingle();
-      const block = deviceBindingBlock({ ...data.bound, name: owner?.full_name ?? data.bound.name }, data.id, owner ? owner.device_binding_reset_at : new Date().toISOString());
+      const { data: owner } = await sb.from("registered_students").select("device_binding_reset_at").eq("student_code", data.bound.id.toUpperCase()).maybeSingle();
+      const block = deviceBindingBlock(data.bound, data.id, owner ? owner.device_binding_reset_at : new Date().toISOString());
       if (block) return { ok: false as const, error: block };
     }
     const { getCookie, setCookie, deleteCookie, getRequestUrl } = await import("@tanstack/react-start/server");
