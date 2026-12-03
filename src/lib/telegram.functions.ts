@@ -9,6 +9,15 @@ import {
 
 const pass = z.string().min(1).max(200);
 const ADMIN_GUARD_COOKIE = "bh_admin_guard";
+const cap = z.string().min(10).max(200);
+
+/** Sensitive bot actions also need a fresh 2-minute approval bound to the action and its target. */
+async function requireCap(token: string, action: "bot-settings" | "bot-unlink" | "bot-remove-help", target: string) {
+  const { verifyCapability } = await import("@/lib/admin-capability");
+  const secret = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  if (!secret) throw new Error("Admin approvals are not configured.");
+  if (!(await verifyCapability(secret, token, action, target))) throw new Error("This approval has expired. Please try again.");
+}
 
 /** Verifies IT Admin PIN with caller-scoped signed lockout throttling so wrong guesses are blocked per caller. */
 async function checkPasscode(p: string) {
@@ -113,9 +122,10 @@ const settingsSchema = z.object({
   portal_url: z.string().trim().url().max(300).refine((u) => u.startsWith("https://"), "The portal link must start with https://"),
 });
 export const adminBotSaveSettings = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ passcode: pass, settings: settingsSchema }).parse(d))
+  .inputValidator((d: unknown) => z.object({ passcode: pass, capability: cap, settings: settingsSchema }).parse(d))
   .handler(async ({ data }) => {
     await checkPasscode(data.passcode);
+    await requireCap(data.capability, "bot-settings", "settings");
     const sb = await admin();
     const { error } = await sb.from("telegram_settings").update({ ...data.settings, updated_at: new Date().toISOString() }).eq("id", 1);
     if (error) throw new Error("Could not save the bot settings.");
@@ -209,9 +219,10 @@ export const adminBotHelpDone = createServerFn({ method: "POST" })
 
 /** Signs a Telegram chat out of its student record; they must sign in with their ID and passcode again. */
 export const adminBotUnlink = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ passcode: pass, chatId: z.number().int() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ passcode: pass, capability: cap, chatId: z.number().int() }).parse(d))
   .handler(async ({ data }) => {
     await checkPasscode(data.passcode);
+    await requireCap(data.capability, "bot-unlink", String(data.chatId));
     const sb = await admin();
     const { data: unlinked, error } = await sb
       .from("telegram_users")
@@ -231,9 +242,10 @@ export const adminBotUnlink = createServerFn({ method: "POST" })
   });
 
 export const adminBotRemoveHelp = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ passcode: pass, helpId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ passcode: pass, capability: cap, helpId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     await checkPasscode(data.passcode);
+    await requireCap(data.capability, "bot-remove-help", data.helpId);
     const sb = await admin();
     const { error } = await sb.from("telegram_messages").update({ dismissed_at: new Date().toISOString() }).eq("id", data.helpId).eq("kind", "help");
     if (error) throw new Error("Could not remove this help message.");

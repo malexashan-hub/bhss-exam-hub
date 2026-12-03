@@ -116,7 +116,7 @@ export const getPublicState = createServerFn({ method: "GET" }).handler(async ()
   let s: Awaited<ReturnType<typeof settings>>;
   if (runMaintenance) {
     try {
-      await settleAttempts();
+      // Overdue attempts are settled by staff screens and the scheduled job, never by this public poller.
       s = await settings();
       // Tells Telegram bot users when the exam goes live, results are published or registration opens (once per change).
       const { notifyStatusChanges } = await import("@/lib/telegram.server");

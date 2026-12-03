@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Bot, Users, UserCheck, UserX, Ban, Sparkles, Activity, LifeBuoy, Send, Link2, Save, Search, MessageSquare, LogOut, CheckCircle2, AlertTriangle, ScanFace, Megaphone, Trash2 } from "lucide-react";
 import { Btn, Toggle } from "@/components/Shell";
+import { adminApproveAction } from "@/lib/students.functions";
 import { adminBotDashboard, adminBotSaveSettings, adminBotConnect, adminBotBroadcast, adminBotSendTo, adminBotHelpDone, adminBotRemoveHelp, adminBotUnlink } from "@/lib/telegram.functions";
 import { AUDIENCES, type Audience } from "@/lib/telegram-bot";
 
@@ -21,6 +22,8 @@ export function TelegramBotPanel({ passcode }: { passcode: string }) {
   const helpDone = useServerFn(adminBotHelpDone);
   const removeHelp = useServerFn(adminBotRemoveHelp);
   const unlink = useServerFn(adminBotUnlink);
+  const approveFn = useServerFn(adminApproveAction);
+  const approve = async (action: "bot-settings" | "bot-unlink" | "bot-remove-help", target: string) => (await approveFn({ data: { passcode, action, target } })).token;
   const qc = useQueryClient();
   const key = ["telegram-bot", passcode];
   const { data, error: loadError } = useQuery({ queryKey: key, refetchInterval: 4000, queryFn: () => load({ data: { passcode, origin: window.location.origin } }) });
@@ -83,7 +86,7 @@ export function TelegramBotPanel({ passcode }: { passcode: string }) {
       <h3 className="mb-3 flex items-center gap-2 font-semibold"><LifeBuoy className="h-4 w-4 text-destructive" />Help requests from the bot</h3>
       <div className="max-h-80 space-y-2 overflow-y-auto">
         {data.help.map((h) => <div key={h.id} className={`rounded-lg border p-3 text-sm ${h.handled_at ? "border-border opacity-60" : "border-destructive/50 bg-destructive/5"}`}>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><strong className="text-foreground">{h.student ?? h.who}</strong>{h.student && <span>{h.who}</span>}<span>{when(h.created_at)}</span>{h.handled_at && <span className="text-accent">Answered</span>}<Btn variant="danger" className="ml-auto px-2.5 py-1 text-xs" title="Remove help message" aria-label={`Remove help message from ${h.student ?? h.who}`} disabled={busy} onClick={() => run(() => removeHelp({ data: { passcode, helpId: h.id } }), "Help message removed from inbox.")}><Trash2 className="h-3.5 w-3.5" />Remove</Btn></div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><strong className="text-foreground">{h.student ?? h.who}</strong>{h.student && <span>{h.who}</span>}<span>{when(h.created_at)}</span>{h.handled_at && <span className="text-accent">Answered</span>}<Btn variant="danger" className="ml-auto px-2.5 py-1 text-xs" title="Remove help message" aria-label={`Remove help message from ${h.student ?? h.who}`} disabled={busy} onClick={() => run(() => approve("bot-remove-help", h.id).then((capability) => removeHelp({ data: { passcode, capability, helpId: h.id } })), "Help message removed from inbox.")}><Trash2 className="h-3.5 w-3.5" />Remove</Btn></div>
           <p className="mt-1 whitespace-pre-wrap break-words">{h.text}</p>
           {!h.handled_at && <div className="mt-2 flex flex-wrap gap-2">
             <Btn variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setChatTo({ chatId: h.chat_id, label: h.student ?? h.who, helpId: h.id }); setReply(""); }}><Send className="h-3.5 w-3.5" />Reply</Btn>
@@ -137,7 +140,7 @@ export function TelegramBotPanel({ passcode }: { passcode: string }) {
         <textarea id="bot-help" className="field min-h-16" maxLength={1000} value={form.help_message} onChange={(e) => setForm({ ...form, help_message: e.target.value })} />
         <label className="mb-1 mt-3 block text-xs text-muted-foreground" htmlFor="bot-portal">Portal link (opens inside Telegram)</label>
         <input id="bot-portal" className="field" maxLength={300} value={form.portal_url} onChange={(e) => setForm({ ...form, portal_url: e.target.value })} />
-        <Btn className="mt-4 w-full" disabled={busy} onClick={() => run(() => save({ data: { passcode, settings: { bot_enabled: form.bot_enabled, results_enabled: form.results_enabled, notify_exam_live: form.notify_exam_live, notify_results: form.notify_results, notify_registration: form.notify_registration, welcome_message: form.welcome_message, help_message: form.help_message, portal_url: form.portal_url } } }), "Bot settings saved.")}><Save className="h-4 w-4" />Save settings</Btn>
+        <Btn className="mt-4 w-full" disabled={busy} onClick={() => run(async () => save({ data: { passcode, capability: await approve("bot-settings", "settings"), settings: { bot_enabled: form.bot_enabled, results_enabled: form.results_enabled, notify_exam_live: form.notify_exam_live, notify_results: form.notify_results, notify_registration: form.notify_registration, welcome_message: form.welcome_message, help_message: form.help_message, portal_url: form.portal_url } } }), "Bot settings saved.")}><Save className="h-4 w-4" />Save settings</Btn>
       </section>}
     </div>
 
@@ -159,7 +162,7 @@ export function TelegramBotPanel({ passcode }: { passcode: string }) {
               <td className="py-2.5 pr-3 text-xs">{when(u.last_seen_at)}</td>
               <td className="py-2.5"><div className="flex justify-end gap-1">
                 <Btn variant="ghost" className="px-2" title="Send a message" aria-label={`Message ${u.username ?? tgName(u)}`} disabled={u.blocked} onClick={() => { setChatTo({ chatId: u.chat_id, label: u.student?.name ?? (u.username ? `@${u.username}` : tgName(u)) }); setReply(""); }}><MessageSquare className="h-4 w-4" /></Btn>
-                {u.student && <Btn variant="ghost" className="px-2" title="Sign out of the bot" aria-label={`Sign out ${u.student.name}`} disabled={busy} onClick={() => { if (confirm(`Sign ${u.student!.name} out of the bot? They will need to send their name again.`)) void run(() => unlink({ data: { passcode, chatId: u.chat_id } }), "Signed out of the bot."); }}><LogOut className="h-4 w-4" /></Btn>}
+                {u.student && <Btn variant="ghost" className="px-2" title="Sign out of the bot" aria-label={`Sign out ${u.student.name}`} disabled={busy} onClick={() => { if (confirm(`Sign ${u.student!.name} out of the bot? They will need to send their name again.`)) void run(() => approve("bot-unlink", String(u.chat_id)).then((capability) => unlink({ data: { passcode, capability, chatId: u.chat_id } })), "Signed out of the bot."); }}><LogOut className="h-4 w-4" /></Btn>}
               </div></td>
             </tr>)}
             {!users.length && <tr><td colSpan={6} className="py-10 text-center text-sm text-muted-foreground">{data.users.length ? "No matching users." : "No one has started the bot yet."}</td></tr>}

@@ -100,7 +100,7 @@ const PAIR_PROMPT = 'You are checking a school exam registration. Classmates are
  * `tiles` are the stored face tiles (JPEG bytes), `labels` the matching student IDs (for logs),
  * `fullPhoto(i)` loads the full photo (data URL) of tile i (0-based).
  */
-export async function checkNotDuplicate(dataUrl: string, tiles: Uint8Array[], labels: string[] = [], fullPhoto?: (i: number) => Promise<string | null>) {
+export async function checkNotDuplicate(dataUrl: string, tiles: Uint8Array[], _labels: string[] = [], fullPhoto?: (i: number) => Promise<string | null>) {
   if (tiles.length === 0) return;
   const grid = composeGrid(tiles);
   const r = await ask([
@@ -122,6 +122,6 @@ export async function checkNotDuplicate(dataUrl: string, tiles: Uint8Array[], la
     { type: "image_url", image_url: { url: b } },
   ]).then(isSamePerson);
   const same = full ? (await Promise.all([pair(dataUrl, full), pair(full, dataUrl)])).every(Boolean) : true;
-  console.error(`Face grid candidate tile ${idx} (${labels[idx - 1] ?? "?"}) confirmed=${same}`, JSON.stringify(r));
+  console.info(`Face grid duplicate check finished (confirmed=${same})`);
   if (same) throw new Error(DUPLICATE_MSG);
 }
