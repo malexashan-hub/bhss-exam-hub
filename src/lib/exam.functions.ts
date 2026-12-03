@@ -5,6 +5,7 @@ import { canStartExam, personalDeadline, readmitDeadline, remainingSeconds, DISC
 import { normalizeName, requirePasscode, shouldBlock, shuffle, subjectsFor } from "@/lib/identity";
 import { generateRoomCodes, syncPlan, WEB_BYPASS_HOURS, ROOM_SECTIONS, examEntryCodeAccepted, roomCodeManagementAllowed, examDeviceAllowed, hashWebPermission, permissionCodeActive } from "@/lib/room-rules";
 import { requireAdminPin } from "@/lib/identity";
+import { verifyCapability } from "@/lib/admin-capability";
 import { FIGURE_PATH, MAX_GIVEN, MAX_OPTION, MAX_PASSAGE, MAX_TEXT, MAX_PAPER_PAGES, groupByPassage, bankSaveProblem } from "@/lib/paper";
 
 async function admin() {
@@ -84,9 +85,13 @@ async function staffPasscode(role: StaffRole, teacherId?: string): Promise<strin
 }
 
 export const adminResetStaffPassword = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ passcode: pass, role: z.enum(["director", "teacher"]), teacherId: z.string().min(3).max(40).optional() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ passcode: pass, capability: z.string().min(10).max(200), role: z.enum(["director", "teacher"]), teacherId: z.string().min(3).max(40).optional() }).parse(d))
   .handler(async ({ data }) => {
     requirePasscode(data.passcode, process.env["IT_ADMIN_PASSCODE"], "IT Admin");
+    const capSecret = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    if (!capSecret) throw new Error("Admin approvals are not configured.");
+    const target = data.role === "teacher" ? `teacher:${data.teacherId ?? ""}` : "director";
+    if (!(await verifyCapability(capSecret, data.capability, "reset-staff-password", target))) throw new Error("This approval has expired. Please try again.");
     const sb = await admin();
     const code = generateStaffPasscode(data.role);
     if (data.role === "teacher") {

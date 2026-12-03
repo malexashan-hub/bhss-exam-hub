@@ -226,7 +226,7 @@ async function requireCapability(passcode: string, token: string, action: AdminA
 }
 
 export const adminApproveAction = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), action: z.enum(ADMIN_ACTIONS), target: z.string().max(40) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), action: z.enum(ADMIN_ACTIONS), target: z.string().max(60) }).parse(d))
   .handler(async ({ data }) => {
     checkPasscode(data.passcode);
     return { token: await issueCapability(capabilitySecret(), data.action, data.target) };
@@ -424,9 +424,9 @@ export const adminUploadTeachers = createServerFn({ method: "POST" })
 
 /** Permanently remove a student or teacher from the school list. */
 export const adminDeletePerson = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), id: z.string().min(3).max(40) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), capability: z.string().min(10).max(200), id: z.string().min(3).max(40) }).parse(d))
   .handler(async ({ data }) => {
-    checkPasscode(data.passcode);
+    await requireCapability(data.passcode, data.capability, "delete-person", data.id);
     const sb = await admin();
     const { data: person } = await sb.from("school_roster").select("id,kind").eq("id", data.id).maybeSingle();
     if (!person) throw new Error("This person is not in the school list.");
@@ -465,9 +465,9 @@ export const adminEditTeacher = createServerFn({ method: "POST" })
 
 /** IT Admin edits a student's class details and, when registered, their registration date. */
 export const adminEditStudent = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), id: z.string().min(3).max(30), details: studentDetailsSchema }).parse(d))
+  .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), capability: z.string().min(10).max(200), id: z.string().min(3).max(30), details: studentDetailsSchema }).parse(d))
   .handler(async ({ data }) => {
-    checkPasscode(data.passcode);
+    await requireCapability(data.passcode, data.capability, "edit-student", data.id);
     const sb = await admin();
     const { registeredAt, ...d } = data.details;
     const section = d.section.toUpperCase();
@@ -481,9 +481,9 @@ export const adminEditStudent = createServerFn({ method: "POST" })
   });
 
 export const adminResetResultPin = createServerFn({ method: "POST" })
- .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), id: z.string().min(3).max(30) }).parse(d))
+ .inputValidator((d: unknown) => z.object({ passcode: z.string().min(1).max(200), capability: z.string().min(10).max(200), id: z.string().min(3).max(30) }).parse(d))
  .handler(async ({ data }) => {
-   checkPasscode(data.passcode); const sb = await admin();
+   await requireCapability(data.passcode, data.capability, "reset-result-pin", data.id); const sb = await admin();
    const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 900000));
    const { data: row, error } = await sb.from("registered_students").update({ results_pin_hash: await hashResultPin(data.id,pin), pin_failures: 0, pin_locked_until: null }).eq("student_code",data.id).select("id").maybeSingle();
    if (error || !row) throw new Error("Could not reset this student's result passcode."); return { ok: true, pin };

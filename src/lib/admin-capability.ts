@@ -1,5 +1,5 @@
 /** Short-lived, single-purpose IT Admin approvals: a signed token naming the action, its target and an expiry. */
-export const ADMIN_ACTIONS = ["reset-face", "staff-visibility", "concurrency", "upload-teachers"] as const;
+export const ADMIN_ACTIONS = ["reset-face", "staff-visibility", "concurrency", "upload-teachers", "delete-person", "edit-student", "reset-result-pin", "reset-staff-password"] as const;
 export type AdminAction = (typeof ADMIN_ACTIONS)[number];
 export const CAPABILITY_TTL_MS = 2 * 60_000;
 

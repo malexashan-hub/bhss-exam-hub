@@ -22,7 +22,10 @@ describe("Telegram bot rules", () => {
     expect(inAudience("all", { ...reg, blocked: true })).toBe(false);
   });
   it("registers the public address, not the signed-in editor preview", () => {
-    expect(webhookUrlFor("https://id-preview--abc-123.lovable.app")).toBe("https://project--abc-123-dev.lovable.app/api/public/telegram/webhook");
+    const id = "62844dff-65f1-4c44-a6f7-e0f62ed22a7d";
+    expect(webhookUrlFor(`https://id-preview--${id}.lovable.app`)).toBe(`https://project--${id}-dev.lovable.app/api/public/telegram/webhook`);
+    // Another project's preview cannot redirect this school's bot.
+    expect(webhookUrlFor("https://id-preview--00000000-0000-0000-0000-000000000000.lovable.app")).toBe(`${LIVE_SITE}/api/public/telegram/webhook`);
     expect(webhookUrlFor("https://burka-harbu-exams.lovable.app")).toBe(`${LIVE_SITE}/api/public/telegram/webhook`);
     // Pressing "Connect bot" on the Vercel site points Telegram straight at the live Lovable site.
     expect(webhookUrlFor("https://burka-harbu.vercel.app")).toBe(`${LIVE_SITE}/api/public/telegram/webhook`);

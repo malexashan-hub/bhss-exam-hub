@@ -63,6 +63,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
   const addStudent = useServerFn(adminAddRosterStudent);
   const resetFaceFn = useServerFn(adminResetFace);
   const approve = useServerFn(adminApproveAction);
+  const withApproval = async (action: "delete-person" | "edit-student" | "reset-result-pin" | "reset-staff-password", target: string) => (await approve({ data: { passcode, action, target } })).token;
   const resetFace = async ({ data }: { data: { passcode: string; id: string } }) => { const { token } = await approve({ data: { passcode: data.passcode, action: "reset-face", target: data.id } }); return resetFaceFn({ data: { ...data, capability: token } }); };
   const fileRef = useRef<HTMLInputElement>(null);
   const [pendingRows, setPendingRows] = useState<RosterRow[] | null>(null);
@@ -102,7 +103,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
   const deletePerson = async (p: Person) => {
     if (!confirm(p.kind === "teacher" ? `Delete ${p.name} from the teacher list completely? Their question papers stay so saved marks are kept.` : `Delete ${p.name} (${p.id}) from the school list completely? Their registration, photo and all exam marks are permanently removed.`)) return;
     setBusy(true); setError(""); setMessage("");
-    try { await removePerson({ data: { passcode, id: p.id } }); setSelected(null); await refresh(); setMessage(`${p.name} was removed.`); }
+    try { await removePerson({ data: { passcode, capability: await withApproval("delete-person", p.id), id: p.id } }); setSelected(null); await refresh(); setMessage(`${p.name} was removed.`); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not remove."); }
     finally { setBusy(false); }
   };
@@ -153,7 +154,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
       <Btn variant="ghost" disabled={busy} onClick={async () => {
         if (!confirm("Reset the Director password? The old one stops working immediately.")) return;
         setBusy(true); setError(""); setStaffMsg("");
-        try { const r = await resetPw({ data: { passcode, role: "director" } }); setStaffMsg(`New Director password: ${r.code} — shown once, give it to them now.`); }
+        try { const r = await resetPw({ data: { passcode, capability: await withApproval("reset-staff-password", "director"), role: "director" } }); setStaffMsg(`New Director password: ${r.code} — shown once, give it to them now.`); }
         catch (e) { setError(e instanceof Error ? e.message : "Could not reset the password."); }
         finally { setBusy(false); }
       }}><RefreshCw className="h-4 w-4" />Reset Director</Btn>
@@ -165,7 +166,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
         const t = directory.roster.find((r) => r.id === resetTeacher);
         if (!t || !confirm(`Reset ${t.full_name}'s password? Only this teacher is affected; their old password stops working immediately.`)) return;
         setBusy(true); setError(""); setStaffMsg("");
-        try { const r = await resetPw({ data: { passcode, role: "teacher", teacherId: t.id } }); setStaffMsg(`New password for ${t.full_name}: ${r.code} — shown once, give it to them now.`); setResetTeacher(""); }
+        try { const r = await resetPw({ data: { passcode, capability: await withApproval("reset-staff-password", `teacher:${t.id}`), role: "teacher", teacherId: t.id } }); setStaffMsg(`New password for ${t.full_name}: ${r.code} — shown once, give it to them now.`); setResetTeacher(""); }
         catch (e) { setError(e instanceof Error ? e.message : "Could not reset the password."); }
         finally { setBusy(false); }
       }}><KeyRound className="h-4 w-4" />Reset teacher</Btn>
@@ -243,7 +244,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
             <Btn variant="ghost" disabled={busy} onClick={async () => {
               if (!confirm(`Reset ${picked.name}'s password? Their old password stops working immediately.`)) return;
               setBusy(true); setError(""); setStaffMsg("");
-              try { const r = await resetPw({ data: { passcode, role: "teacher", teacherId: picked.id } }); setMessage(`New password for ${picked.name}: ${r.code} — shown once, give it to them now.`); }
+              try { const r = await resetPw({ data: { passcode, capability: await withApproval("reset-staff-password", `teacher:${picked.id}`), role: "teacher", teacherId: picked.id } }); setMessage(`New password for ${picked.name}: ${r.code} — shown once, give it to them now.`); }
               catch (e) { setError(e instanceof Error ? e.message : "Could not reset the password."); }
               finally { setBusy(false); }
             }}><KeyRound className="h-4 w-4" />Reset password</Btn>
@@ -283,7 +284,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
       <form className="tile w-full max-w-sm space-y-4" onSubmit={async (e) => {
         e.preventDefault(); setError("");
         setBusy(true);
-        try { const r = await resetPin({ data: { passcode, id: pinFor.id } }); setMessage(`New result passcode for ${pinFor.name}: ${r.pin} — give it to the student now.`); setPinFor(null); }
+        try { const r = await resetPin({ data: { passcode, capability: await withApproval("reset-result-pin", pinFor.id), id: pinFor.id } }); setMessage(`New result passcode for ${pinFor.name}: ${r.pin} — give it to the student now.`); setPinFor(null); }
         catch (e) { setError(e instanceof Error ? e.message : "Could not reset the passcode."); }
         finally { setBusy(false); }
       }}>
@@ -303,7 +304,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
             const { registeredLocal, ...rest } = studentDetails;
             const registeredAt = editing.createdAt && registeredLocal ? new Date(registeredLocal).toISOString() : undefined;
             if (registeredAt && Date.parse(registeredAt) > Date.now() + 60_000) throw new Error("The registration date cannot be in the future.");
-            await editStudent({ data: { passcode, id: editing.id, details: { ...rest, registeredAt } } });
+            await editStudent({ data: { passcode, capability: await withApproval("edit-student", editing.id), id: editing.id, details: { ...rest, registeredAt } } });
           }
           await refresh(); setEditing(null); setMessage(details ? "Teacher details saved." : studentDetails ? "Student details saved." : "Name saved.");
         } catch (e) { setError(e instanceof Error ? e.message : "Could not save name."); }
