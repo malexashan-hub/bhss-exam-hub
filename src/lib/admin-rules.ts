@@ -149,6 +149,15 @@ export function matchesRegistrationCode(provided: string, expected: string | nul
   return exp.length >= 6 && got === exp;
 }
 
+/** Per-student one-time registration code: HMAC of the session code and the roster ID, so a code only registers its own student and rotating the session code invalidates all. */
+export async function personalRegistrationCode(secret: string, sessionCode: string, rosterId: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`bh-reg:${normalizeRegistrationCode(sessionCode)}|${rosterId.toUpperCase()}`)));
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const raw = Array.from(sig.slice(0, 8), (b) => alphabet[b % alphabet.length]).join("");
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+
 /** Server-side quotas capping paid AI face checks per student and school-wide. */
 export const FACE_CHECK_STUDENT_LIMIT = 3;
 export const FACE_CHECK_STUDENT_WINDOW_MS = 30 * 60 * 1000;

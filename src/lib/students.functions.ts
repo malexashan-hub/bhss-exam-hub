@@ -7,7 +7,7 @@ import type { TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 export { normalizeName } from "@/lib/identity";
 
 import { latest, isOnline, CONCURRENCY_LEVELS } from "@/lib/room-rules";
-import { canReplaceFace, teacherRowSchema, teacherDetailsSchema, studentDetailsSchema, academicYear, teacherCredentialKey, RESULT_PIN, hashResultPin, pinLocked, afterWrongPin, signPinGuard, verifyPinGuard, generateRegistrationCode, matchesRegistrationCode, FACE_CHECK_STUDENT_WINDOW_MS, FACE_CHECK_SCHOOL_WINDOW_MS, faceCheckQuotaError } from "@/lib/admin-rules";
+import { canReplaceFace, teacherRowSchema, teacherDetailsSchema, studentDetailsSchema, academicYear, teacherCredentialKey, RESULT_PIN, hashResultPin, pinLocked, afterWrongPin, signPinGuard, verifyPinGuard, generateRegistrationCode, matchesRegistrationCode, personalRegistrationCode, FACE_CHECK_STUDENT_WINDOW_MS, FACE_CHECK_SCHOOL_WINDOW_MS, faceCheckQuotaError } from "@/lib/admin-rules";
 
 const BUCKET = "student-photos";
 const clientSchema = z.object({ kind: z.string().max(30), version: z.string().max(20).nullable() });
@@ -90,10 +90,12 @@ export const registerStudent = createServerFn({ method: "POST" })
     const sb = await admin();
     const { data: settings } = await sb.from("exam_settings").select("registration_open,registration_code").eq("id", 1).single();
     if (!settings?.registration_open) throw new Error("Registration is closed. Please contact IT Admin.");
-    if (!matchesRegistrationCode(data.registrationCode, settings.registration_code)) throw new Error("Invalid registration code. Ask IT Admin for today's registration code.");
+    if (!settings.registration_code) throw new Error("Registration is closed. Please contact IT Admin.");
     const { data: roster, error: rosterError } = await sb.from("school_roster").select("*").eq("kind", "student");
     if (rosterError) throw new Error("Could not check the school list. Please try again.");
     const record = requireRosterName(roster ?? [], data.fullName);
+    // Each student has their own code from IT Admin, so a name alone can't claim someone else's identity.
+    if (!matchesRegistrationCode(data.registrationCode, await personalRegistrationCode(capabilitySecret(), settings.registration_code, record.id))) throw new Error("Invalid registration code. Ask IT Admin for your personal registration code.");
     const { data: existing } = await sb.from("registered_students").select("id,face_verified,photo_path,student_code,results_pin_hash").eq("roster_id", record.id).maybeSingle();
     if (!canReplaceFace(existing)) throw new Error("You are already registered. Please sign in or contact IT Admin for your ID.");
     // Re-registering after a face reset proves ownership with the student's existing result passcode.
@@ -280,7 +282,10 @@ export const adminDirectory = createServerFn({ method: "POST" })
     ]);
     if (roster.error || registered.error) throw new Error("Could not load the school directory.");
     const { data: st } = await sb.from("exam_settings").select("registration_open,registration_code,hidden_staff_roles").eq("id", 1).single();
-    return { hiddenStaffRoles: st?.hidden_staff_roles ?? [], registrationOpen: !!st?.registration_open, registrationCode: st?.registration_open ? (st.registration_code ?? null) : null, roster: roster.data, registered: await Promise.all(registered.data.map(toPublic)) };
+    const verified = new Set(registered.data.filter((r) => r.face_verified).map((r) => r.student_code));
+    const personalCodes: Record<string, string> = {};
+    if (st?.registration_open && st.registration_code) for (const r of roster.data) if (r.kind === "student" && !verified.has(r.id)) personalCodes[r.id] = await personalRegistrationCode(capabilitySecret(), st.registration_code, r.id);
+    return { personalCodes, hiddenStaffRoles: st?.hidden_staff_roles ?? [], registrationOpen: !!st?.registration_open, registrationCode: st?.registration_open ? (st.registration_code ?? null) : null, roster: roster.data, registered: await Promise.all(registered.data.map(toPublic)) };
   });
 
 export const adminEditName = createServerFn({ method: "POST" })

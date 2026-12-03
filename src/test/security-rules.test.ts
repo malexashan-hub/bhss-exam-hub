@@ -3,6 +3,7 @@ import {
   generateRegistrationCode,
   generateStaffPasscode,
   matchesRegistrationCode,
+  personalRegistrationCode,
   normalizeRegistrationCode,
   faceCheckQuotaError,
   FACE_CHECK_STUDENT_LIMIT,
@@ -144,5 +145,13 @@ describe("Telegram admin outbound message quotas", () => {
     expect(directReplyQuotaError(REPLY_PER_CHAT_LIMIT - 1, REPLY_SCHOOL_HOURLY_LIMIT - 1)).toBeNull();
     expect(directReplyQuotaError(REPLY_PER_CHAT_LIMIT, 5)).toMatch(/Too many messages sent to this chat/);
     expect(directReplyQuotaError(0, REPLY_SCHOOL_HOURLY_LIMIT)).toMatch(/Hourly Telegram reply limit/);
+  });
+});
+describe("personal registration codes", () => {
+  it("only registers the student it was issued for", async () => {
+    const a = await personalRegistrationCode("s", "ABCD-EF23", "BH-12A-01");
+    expect(await personalRegistrationCode("s", "abcdef23", "bh-12a-01")).toBe(a);
+    expect(await personalRegistrationCode("s", "ABCD-EF23", "BH-12A-02")).not.toBe(a);
+    expect(await personalRegistrationCode("s", "WXYZ-EF23", "BH-12A-01")).not.toBe(a);
   });
 });

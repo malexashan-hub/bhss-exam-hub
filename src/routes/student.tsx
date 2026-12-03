@@ -379,7 +379,7 @@ function Register({ onDone, onBack }: { onDone: (s: PublicStudent, pin?: string)
         }}>
           <img src="/school-logo.jpg" alt="Burka Harbu logo" className="mx-auto h-20 w-20 rounded-full ring-2 ring-primary/40 glow" />
           <h2 className="text-lg font-semibold">Student registration</h2>
-          <input className="field font-mono uppercase tracking-widest" placeholder="Registration code from IT Admin" value={f.registrationCode} onChange={(e) => setF({ ...f, registrationCode: e.target.value.toUpperCase() })} maxLength={32} required aria-label="Registration code" />
+          <input className="field font-mono uppercase tracking-widest" placeholder="Your personal registration code" value={f.registrationCode} onChange={(e) => setF({ ...f, registrationCode: e.target.value.toUpperCase() })} maxLength={32} required aria-label="Registration code" />
           <input className="field" placeholder="Full name as in the school list" value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} maxLength={100} required />
           <label className="block text-xs text-muted-foreground">Result passcode (4–6 numbers)
             <input className="field mt-1 font-mono tracking-widest" type="password" inputMode="numeric" autoComplete="new-password" pattern="\d{4,6}" maxLength={6} placeholder="e.g. 4821" value={f.resultPin} onChange={(e) => setF({ ...f, resultPin: e.target.value.replace(/\D/g, "") })} required aria-label="Result passcode" />

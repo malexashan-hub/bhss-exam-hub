@@ -139,7 +139,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
         <Toggle label="Registration open" on={directory.registrationOpen} onChange={async (v) => { try { const r = await setReg({ data: { passcode, open: v } }); setDirectory({ ...directory, registrationOpen: v, registrationCode: r.registrationCode }); } catch (e) { setError(e instanceof Error ? e.message : "Could not update."); } }} />
         {directory.registrationOpen && directory.registrationCode && (
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs">
-            Code: <strong className="font-mono tracking-wider text-primary">{directory.registrationCode}</strong>
+            Session: <strong className="font-mono tracking-wider text-primary">{directory.registrationCode}</strong>
             <button type="button" onClick={() => { navigator.clipboard?.writeText(directory.registrationCode ?? ""); setMessage("Registration code copied."); }} className="text-muted-foreground hover:text-foreground" title="Copy registration code"><Copy className="h-3.5 w-3.5" /></button>
             <button type="button" onClick={async () => { try { const r = await setReg({ data: { passcode, open: true, regenerate: true } }); setDirectory({ ...directory, registrationCode: r.registrationCode }); setMessage("Generated a new registration code."); } catch (e) { setError(e instanceof Error ? e.message : "Could not update."); } }} className="text-muted-foreground hover:text-foreground" title="Generate new code"><RefreshCw className="h-3.5 w-3.5" /></button>
           </span>
@@ -250,6 +250,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
             }}><KeyRound className="h-4 w-4" />Reset password</Btn>
             <Btn variant="danger" disabled={busy} onClick={() => deletePerson(picked)}><Trash2 className="h-4 w-4" />Delete teacher</Btn>
           </div>}
+          {picked.kind === "student" && directory.personalCodes[picked.id] && <p className="mt-4 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm">Personal registration code (give only to this student): <strong className="font-mono tracking-wider text-primary">{directory.personalCodes[picked.id]}</strong></p>}
           {picked.kind === "student" && picked.target === "roster" && <div className="mt-6 flex flex-wrap gap-2"><Btn variant="ghost" disabled={busy} onClick={() => startEdit(picked)}><Pencil className="h-4 w-4" />Edit details</Btn><Btn variant="danger" disabled={busy} onClick={() => deletePerson(picked)}><Trash2 className="h-4 w-4" />Delete student</Btn></div>}
           {picked.target === "registered" && <div className="mt-6 flex flex-wrap gap-2">
             <Btn variant="ghost" disabled={busy} onClick={() => startEdit(picked)}><Pencil className="h-4 w-4" />Edit details</Btn>
