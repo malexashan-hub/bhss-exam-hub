@@ -8,4 +8,6 @@
 - [x] IT Admin Server Control & Traffic Gate
 - [x] Teacher marks round filter (table, stats and Excel)
 - [x] Exam PDF download for Director and teachers
-- [ ] Publish, then re-point the Telegram bot webhook and the Vercel proxy (`vercel.json`) at the new live address — waiting on publish
+- [x] Point the Vercel proxy at the new published portal address
+- [ ] Publish updated portal and redeploy Vercel — waiting on owner deployment actions
+- [ ] Re-point the Telegram bot webhook after publishing — waiting on publish
