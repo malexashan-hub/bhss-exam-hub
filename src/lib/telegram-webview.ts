@@ -78,11 +78,27 @@ export function isMobileDevice(ua: string, maxTouchPoints = 0, minScreenPx?: num
   return false;
 }
 
-/** Pure rule: phones/tablets must take exams inside the installed BHSSS Exam app; laptops/PCs may use a browser. */
+/** True on desktop Linux (X11/Wayland distros); Android phones and Chromebooks are not counted. */
+export function isLinuxDesktop(ua: string): boolean {
+  return /Linux|X11/i.test(ua) && !/Android|CrOS|BHSSSExamApp/i.test(ua);
+}
+
+/** Pure rule: phones/tablets and Linux desktops must take exams inside the installed BHSSS Exam app (or with an IT Admin code); Windows/Mac laptops may use a browser. */
 export function isWebExamBlocked(s: ExamClientSignals): boolean {
   if (parseAppVersion(s.userAgent) !== null) return false;
+  if (isLinuxDesktop(s.userAgent)) return true;
   if (s.isStandalone) return false;
   return isMobileDevice(s.userAgent, s.maxTouchPoints ?? 0, s.minScreenPx);
+}
+
+/** Desktop shortcuts that open developer tools, page source or system menus during an exam. */
+export function isBlockedExamKey(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
+  const k = e.key.toLowerCase();
+  if (k === "f12" || k === "meta" || k === "os" || k === "super") return true;
+  if ((e.ctrlKey || e.metaKey) && ["c", "x", "a", "p", "s", "u"].includes(k)) return true;
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c", "k", "m"].includes(k)) return true;
+  if (e.altKey && ["tab", "f4", "escape", "f1", "f2"].includes(k)) return true;
+  return false;
 }
 
 /** Checks whether the current browser session is a phone/tablet web browser that must switch to the app for exams. */

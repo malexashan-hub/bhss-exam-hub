@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTelegramWebview, isIosDevice, parseAppVersion, isOutdatedApp, isWebExamBlocked, CURRENT_APP_VERSION } from "@/lib/telegram-webview";
+import { isTelegramWebview, isIosDevice, parseAppVersion, isOutdatedApp, isWebExamBlocked, isBlockedExamKey, CURRENT_APP_VERSION } from "@/lib/telegram-webview";
 
 const base = { userAgent: "Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile Safari/537.36", hash: "", hasTelegramProxy: false, remembered: false };
 const laptop = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
@@ -51,5 +51,34 @@ describe("Mobile web exam block (laptops allowed)", () => {
     expect(isWebExamBlocked({ userAgent: laptop, isStandalone: false, maxTouchPoints: 0, minScreenPx: 1080 })).toBe(false);
     expect(isWebExamBlocked({ userAgent: laptop, isStandalone: false, maxTouchPoints: 10, minScreenPx: 768 })).toBe(false);
     expect(isWebExamBlocked({ userAgent: macbook, isStandalone: false, maxTouchPoints: 0, minScreenPx: 900 })).toBe(false);
+  });
+});
+
+describe("Linux desktop exam restriction", () => {
+  const linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
+  const firefoxUbuntu = "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0";
+  it("blocks Linux desktops, even as an installed web app", () => {
+    expect(isWebExamBlocked({ userAgent: linux, isStandalone: false, maxTouchPoints: 0, minScreenPx: 1080 })).toBe(true);
+    expect(isWebExamBlocked({ userAgent: firefoxUbuntu, isStandalone: true, maxTouchPoints: 0, minScreenPx: 1080 })).toBe(true);
+  });
+  it("still allows the Android exam app and Chromebooks", () => {
+    expect(isWebExamBlocked({ userAgent: base.userAgent + " BHSSSExamApp/1.3", isStandalone: false })).toBe(false);
+    expect(isWebExamBlocked({ userAgent: "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/126.0.0.0 Safari/537.36", isStandalone: false, maxTouchPoints: 0, minScreenPx: 900 })).toBe(false);
+  });
+});
+
+describe("Desktop exam shortcut blocking", () => {
+  const k = (key: string, m: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }> = {}) => ({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...m });
+  it("blocks developer tools, the Super key and Alt system shortcuts", () => {
+    expect(isBlockedExamKey(k("F12"))).toBe(true);
+    expect(isBlockedExamKey(k("I", { ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(isBlockedExamKey(k("Meta"))).toBe(true);
+    expect(isBlockedExamKey(k("Tab", { altKey: true }))).toBe(true);
+    expect(isBlockedExamKey(k("c", { ctrlKey: true }))).toBe(true);
+  });
+  it("allows normal typing and arrow keys", () => {
+    expect(isBlockedExamKey(k("a"))).toBe(false);
+    expect(isBlockedExamKey(k("ArrowRight"))).toBe(false);
+    expect(isBlockedExamKey(k("Enter"))).toBe(false);
   });
 });

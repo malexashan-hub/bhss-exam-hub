@@ -16,7 +16,7 @@ import { studentQuizOpen, studentQuizSync, studentQuizRequest } from "@/lib/quiz
 import { QUIZ_MAX_WARNINGS } from "@/lib/quiz-rules";
 import { MAX_VIOLATIONS } from "@/lib/identity";
 import { ClassQuizzes } from "@/components/ClassQuizzes";
-import { detectTelegram, detectWebExamBlocked, isInstalledApp, isIosDevice } from "@/lib/telegram-webview";
+import { detectTelegram, detectWebExamBlocked, isInstalledApp, isIosDevice, isLinuxDesktop, isBlockedExamKey } from "@/lib/telegram-webview";
 import { APP_DOWNLOAD_PATH } from "@/lib/telegram-bot";
 import { registerStudent, loginStudent, studentPing, studentSignOut, type PublicStudent } from "@/lib/students.functions";
 import { staffUnlockWebExam, studentUseWebPermission } from "@/lib/exam.functions";
@@ -216,18 +216,19 @@ function TelegramBlock({ onBack }: { onBack: () => void }) {
 /** Shown instead of the exam on mobile web browsers: phone/tablet users must take exams inside the installed BHSSS Exam app (laptops remain allowed). */
 function AppRequiredBlock({ onBack, studentId, student, onUnlocked }: { onBack: () => void; studentId: string; student: PublicStudent; onUnlocked: () => void }) {
   const [ios, setIos] = useState(false);
-  useEffect(() => { setIos(isIosDevice()); }, []);
+  const [linux, setLinux] = useState(false);
+  useEffect(() => { setIos(isIosDevice()); setLinux(isLinuxDesktop(navigator.userAgent)); }, []);
   const unlock = useServerFn(staffUnlockWebExam);
   const usePermission = useServerFn(studentUseWebPermission);
   const [permission, setPermission] = useState("");
   const [open, setOpen] = useState(false); const [staffPin, setStaffPin] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   return (
-    <Shell title="Exam App Required" subtitle="Phones must take exams inside the official BHSSS Exam app" help>
+    <Shell title="Exam App Required" subtitle={linux ? "Linux computers are restricted for exams" : "Phones must take exams inside the official BHSSS Exam app"} help>
       <div className="tile mx-auto max-w-md space-y-4 text-center">
         <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-destructive/40 bg-destructive/10"><ShieldCheck className="h-7 w-7 text-destructive" /></span>
         <h2 className="text-xl font-semibold">Open the BHSSS Exam app</h2>
-        <p className="text-sm text-muted-foreground">Exams cannot be taken in a phone web browser. Your exam has <b>not</b> started and no time is lost.</p>
-        {ios ? (
+        <p className="text-sm text-muted-foreground">{linux ? "For exam security, exams cannot be taken on a Linux computer. Use the BHSSS Exam app on a phone, a school Windows/Mac computer, or ask IT Admin for a permission code below." : "Exams cannot be taken in a phone web browser."} Your exam has <b>not</b> started and no time is lost.</p>
+        {linux ? null : ios ? (
           <ol className="space-y-1.5 rounded-xl border border-border bg-secondary/40 p-3 text-left text-sm">
             <li className="flex items-center gap-1.5 font-semibold text-foreground"><Share className="h-4 w-4 text-primary" />Install on iPhone (iOS):</li>
             <li>1. Open this page in <b>Safari</b>.</li>
@@ -497,6 +498,15 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   const [left, setLeft] = useState(0);
   const [isFs, setIsFs] = useState(true);
   const [fsOk, setFsOk] = useState(true);
+  // A second monitor lets notes sit beside the exam, so the paper stays hidden until it is unplugged.
+  const [extended, setExtended] = useState(false);
+  useEffect(() => {
+    const scr = window.screen as Screen & { isExtended?: boolean; addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
+    const check = () => setExtended(scr.isExtended === true);
+    check();
+    scr.addEventListener?.("change", check); window.addEventListener("resize", check);
+    return () => { scr.removeEventListener?.("change", check); window.removeEventListener("resize", check); };
+  }, []);
   const [flagFor, setFlagFor] = useState<string | null>(null);
   const [flagNote, setFlagNote] = useState("");
   const [askSubmit, setAskSubmit] = useState(false);
@@ -669,7 +679,8 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     FULLSCREEN_EVENTS.forEach((n) => document.addEventListener(n, fs));
     document.addEventListener("pointerdown", back, true);
     // Block copy / select-all / print / save shortcuts while the exam runs.
-    const keys = (e: KeyboardEvent) => { if (!endedRef.current && (e.ctrlKey || e.metaKey) && ["c", "x", "a", "p", "s", "u"].includes(e.key.toLowerCase())) e.preventDefault(); };
+    // Also blocks developer tools (F12, Ctrl+Shift+I/J/C), the Super/Windows key and Alt system shortcuts on desktops (Linux included).
+    const keys = (e: KeyboardEvent) => { if (!endedRef.current && isBlockedExamKey(e)) { e.preventDefault(); e.stopPropagation(); } };
     document.addEventListener("keydown", keys, true);
     // No right-click / long-press menu, so browser "Ask AI" and search lookups cannot open on a question.
     const noMenu = (e: Event) => { if (!endedRef.current) e.preventDefault(); };
@@ -800,6 +811,15 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
             <p className="mt-2 text-sm text-muted-foreground">{pauseReason === "connection"
               ? `Your exam was not submitted. Your answers, your place (question ${idx + 1}) and your remaining time (${fmt(left)}) are saved. The Director can see you are back — wait here until the Director lets you continue.`
               : `The Director paused your exam. Your answers and remaining time (${fmt(left)}) are saved. Wait here — it continues when the Director resumes it.`}</p>
+          </div>
+        </div>
+      )}
+      {extended && !ended && !paused && (
+        <div role="alertdialog" aria-modal="true" aria-labelledby="ext-title" className="fixed inset-0 z-[45] flex items-center justify-center bg-background p-4">
+          <div className="glass max-w-sm p-6 text-center sm:p-8">
+            <Maximize className="mx-auto h-10 w-10 text-destructive" />
+            <h2 id="ext-title" className="mt-3 text-xl font-bold">Second screen detected</h2>
+            <p className="mt-2 text-sm text-muted-foreground">Unplug any extra monitor or projector to see your questions. Your answers and time are safe.</p>
           </div>
         </div>
       )}
