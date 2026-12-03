@@ -10,4 +10,4 @@
 - [x] Exam PDF download for Director and teachers
 - [x] Point the Vercel proxy at the new published portal address
 - [ ] Publish updated portal and redeploy Vercel — waiting on owner deployment actions
-- [ ] Re-point the Telegram bot webhook after publishing — waiting on publish
+- [x] Re-point the Telegram bot webhook to the live site (verified: live site accepts the bot's secret)

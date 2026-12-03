@@ -95,7 +95,7 @@ export function inAudience(audience: Audience, u: { blocked: boolean; student_co
 }
 
 /** This school's live Lovable site (published address; the Vercel site only forwards to it). */
-export const LIVE_SITE = "https://class-photo-ledger.lovable.app";
+export const LIVE_SITE = "https://bhss-exam-hub.lovable.app";
 
 /** The school's own Vercel address; it forwards to LIVE_SITE once that Vercel project is redeployed from this repository. */
 export const VERCEL_SITE = "https://bhsss-exam-portal.vercel.app";

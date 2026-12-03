@@ -32,7 +32,7 @@ describe("Telegram bot rules", () => {
   });
   it("opens the new live site from the bot until Vercel is redeployed, and the bot reports to the live site", () => {
     expect(PORTAL_SITE).toBe("https://bhsss-exam-portal.vercel.app");
-    expect(webhookUrlFor(VERCEL_SITE)).toBe("https://class-photo-ledger.lovable.app/api/public/telegram/webhook");
+    expect(webhookUrlFor(VERCEL_SITE)).toBe("https://bhss-exam-hub.lovable.app/api/public/telegram/webhook");
   });
   it("shows only subject scores and the total, like the portal", () => {
     const t = resultText({ name: "Abdi", grade: "12", section: "A", stream: "Natural Science", subjects: ["Physics", "Biology"], scores: { Physics: 80 } });
