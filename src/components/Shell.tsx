@@ -1,3 +1,4 @@
+import { DesktopDownloads } from "@/components/DesktopDownloads";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Crown, Cpu, BookOpen, GraduationCap, MessageCircle, BadgeCheck, Smartphone, WifiOff, RefreshCw, Share, Download } from "lucide-react";
@@ -68,6 +69,7 @@ export function AppDownload() {
           </a>
         )}
       </div>
+      <DesktopDownloads />
       {showIos && (
         <ol className="space-y-1 rounded-xl border border-border bg-secondary/40 p-3 text-sm text-muted-foreground">
           <li className="font-semibold text-foreground">How to install on iPhone (iOS):</li>

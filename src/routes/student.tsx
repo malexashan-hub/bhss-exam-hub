@@ -17,6 +17,7 @@ import { QUIZ_MAX_WARNINGS } from "@/lib/quiz-rules";
 import { MAX_VIOLATIONS } from "@/lib/identity";
 import { ClassQuizzes } from "@/components/ClassQuizzes";
 import { detectTelegram, detectWebExamBlocked, isInstalledApp, isIosDevice, isLinuxDesktop, isBlockedExamKey } from "@/lib/telegram-webview";
+import { DesktopDownloads } from "@/components/DesktopDownloads";
 import { APP_DOWNLOAD_PATH } from "@/lib/telegram-bot";
 import { registerStudent, loginStudent, studentPing, studentSignOut, type PublicStudent } from "@/lib/students.functions";
 import { staffUnlockWebExam, studentUseWebPermission } from "@/lib/exam.functions";
@@ -227,8 +228,8 @@ function AppRequiredBlock({ onBack, studentId, student, onUnlocked }: { onBack: 
       <div className="tile mx-auto max-w-md space-y-4 text-center">
         <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-destructive/40 bg-destructive/10"><ShieldCheck className="h-7 w-7 text-destructive" /></span>
         <h2 className="text-xl font-semibold">Open the BHSSS Exam app</h2>
-        <p className="text-sm text-muted-foreground">{linux ? "For exam security, exams cannot be taken on a Linux computer. Use the BHSSS Exam app on a phone, a school Windows/Mac computer, or ask IT Admin for a permission code below." : "Exams cannot be taken in a phone web browser."} Your exam has <b>not</b> started and no time is lost.</p>
-        {linux ? null : ios ? (
+        <p className="text-sm text-muted-foreground">{linux ? "For exam security, exams on Linux need the BHSSS Exam computer app below. Or use the BHSSS Exam app on a phone, a school Windows/Mac computer, or ask IT Admin for a permission code below." : "Exams cannot be taken in a phone web browser."} Your exam has <b>not</b> started and no time is lost.</p>
+        {linux ? <DesktopDownloads only="linux" /> : ios ? (
           <ol className="space-y-1.5 rounded-xl border border-border bg-secondary/40 p-3 text-left text-sm">
             <li className="flex items-center gap-1.5 font-semibold text-foreground"><Share className="h-4 w-4 text-primary" />Install on iPhone (iOS):</li>
             <li>1. Open this page in <b>Safari</b>.</li>
