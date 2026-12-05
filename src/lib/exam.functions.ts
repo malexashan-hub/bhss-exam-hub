@@ -1,3 +1,4 @@
+import { isRushSubmission } from "@/lib/exam-integrity";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { teacherStream, canTakeStream, teacherCredentialKey, RESULT_PIN, hashResultPin, uploadSubjects, generateStaffPasscode, teacherBankRemovalError, normalizeTeacherLookup } from "@/lib/admin-rules";
@@ -549,6 +550,10 @@ export const studentSync = createServerFn({ method: "POST" })
       return { pauseReason: null, paused: false, status: "blocked", violations, secondsLeft: left, examLive: s.exam_live, timeUp: false, trafficPaused };
     }
     if ((!paused && data.submit) || timeUp) {
+      const answered = Object.keys(mergedAnswers).length;
+      if (!timeUp && isRushSubmission(answered, (Date.now() - new Date(att.started_at).getTime()) / 1000)) {
+        await sb.from("exam_events").insert({ kind: "rush", student_code: st.student_code, round: s.current_round, bank_id: bank.id, message: `${st.full_name} submitted ${answered} answers in ${Math.max(1, Math.round((Date.now() - new Date(att.started_at).getTime()) / 60000))} min — check for a smuggled answer key` });
+      }
       await finalize(att.id, mergedAnswers, "submitted", violations);
       return { pauseReason: null, paused: false, status: "submitted", violations, secondsLeft: left, examLive: s.exam_live, timeUp, trafficPaused };
     }

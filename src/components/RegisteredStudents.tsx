@@ -11,7 +11,7 @@ import { matchesPerson } from "@/lib/results";
 import { TeacherRosterTools } from "@/components/TeacherRosterTools";
 import { Toggle } from "@/components/Shell";
 import { TelegramBotPanel } from "@/components/TelegramBotPanel";
-import { Bot, Activity, Server, Smartphone } from "lucide-react";
+import { Bot, Activity, Server, Smartphone, Printer } from "lucide-react";
 import { LiveMonitor } from "@/components/LiveMonitor";
 import { ServerControl } from "@/components/ServerControl";
 
@@ -206,7 +206,8 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
         <Btn variant="ghost" title="Upload a new batch of students from Excel" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" />Upload list</Btn>
         <Btn variant="ghost" title="Add one student to the school list" onClick={() => { setAdding(true); setError(""); setMessage(""); }}><UserPlus className="h-4 w-4" />Add student</Btn>
       </>}
-      <Btn variant="ghost" className="ml-auto" title="Export filtered list" onClick={exportRows} disabled={!shown.length}><Download className="h-4 w-4" />Export</Btn>
+      {view !== "teachers" && <Btn variant="ghost" className="ml-auto" title="Print a hall roster with photos and signature lines for invigilators" onClick={() => printRoster(shown)} disabled={!shown.length}><Printer className="h-4 w-4" />Print hall roster</Btn>}
+      <Btn variant="ghost" className={view === "teachers" ? "ml-auto" : ""} title="Export filtered list" onClick={exportRows} disabled={!shown.length}><Download className="h-4 w-4" />Export</Btn>
     </div>
     {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
     {message && <p role="status" className="mb-3 text-sm text-accent">{message}</p>}
@@ -387,4 +388,19 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
       </form>
     </div>}
   </div>;
+}
+
+const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Opens a printable invigilator roster (one page per class, photo, ID, signature lines) and starts printing. */
+function printRoster(people: Person[]) {
+  const groups = new Map<string, Person[]>();
+  for (const p of [...people].sort((a, b) => a.name.localeCompare(b.name))) {
+    const key = `Grade ${p.grade}${p.section} · ${p.stream}`;
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  const pages = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([title, list]) => `<section><h1>BHSSS Exam Hall Roster</h1><h2>${esc(title)} · ${list.length} students · Room ______ · Date ______</h2><table><thead><tr><th>#</th><th>Photo</th><th>Name</th><th>ID</th><th>Checked</th><th>Signature</th></tr></thead><tbody>${list.map((p, i) => `<tr><td>${i + 1}</td><td>${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : "—"}</td><td>${esc(p.name)}</td><td class="m">${esc(p.id)}</td><td>☐</td><td></td></tr>`).join("")}</tbody></table><p class="f">Invigilator: __________________ Signature: __________</p></section>`).join("");
+  const w = window.open("", "_blank");
+  if (!w) return;
+  w.document.write(`<!doctype html><title>Hall roster</title><style>body{font-family:sans-serif;color:#000}section{page-break-after:always}h1{font-size:18px;margin:0}h2{font-size:13px;font-weight:normal}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #444;padding:4px;text-align:left}td:last-child{width:28%}img{width:44px;height:44px;object-fit:cover}.m{font-family:monospace}.f{margin-top:16px}</style>${pages}<script>Promise.all([...document.images].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r}))).then(()=>print())<\/script>`);
+  w.document.close();
 }

@@ -1,3 +1,4 @@
+import { watermarkSpot, WATERMARK_MOVE_MS } from "@/lib/exam-integrity";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -451,6 +452,15 @@ type Paper = Awaited<ReturnType<typeof studentExam>>;
 type ExamAppBridge = { lock: () => void; unlock: () => void };
 const examApp = () => (typeof window === "undefined" ? undefined : (window as unknown as { BHExamApp?: ExamAppBridge }).BHExamApp);
 
+/** Faint student ID + time that drifts across the question card, so a photographed question shows who and when. */
+function MovingWatermark({ id, name }: { id: string; name: string }) {
+  const [tick, setTick] = useState(() => Math.floor(Date.now() / WATERMARK_MOVE_MS));
+  useEffect(() => { const t = setInterval(() => setTick(Math.floor(Date.now() / WATERMARK_MOVE_MS)), 1000); return () => clearInterval(t); }, []);
+  const spot = watermarkSpot(id, tick);
+  const time = new Date(tick * WATERMARK_MOVE_MS).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return <div aria-hidden className="pointer-events-none absolute z-10 select-none whitespace-nowrap font-mono text-[11px] font-semibold text-foreground/15 transition-all duration-[2000ms]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: "rotate(-12deg)" }}>{id} · {name} · {time}</div>;
+}
+
 function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStudent; onExit: () => void; onReauth: () => void; quizId?: string | null }) {
   const loadExam = useServerFn(studentExam);
   const syncExam = useServerFn(studentSync);
@@ -864,7 +874,8 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
         </div>
       )}
       <div className="mx-auto grid max-w-6xl gap-4 px-3 py-4 sm:px-4 sm:py-6 lg:grid-cols-[1fr_260px]">
-        <div className="glass p-4 sm:p-6">
+        <div className="glass relative p-4 sm:p-6">
+          <MovingWatermark id={student.id} name={student.name} />
           <div className="flex items-center justify-between text-xs text-muted-foreground"><span>Question {idx + 1} of {paper.paper.length}</span><span>{cur.marks} mark{cur.marks > 1 ? "s" : ""}</span></div>
           {cur.passage && <PassageBox key={`p-${cur.id}`} text={cur.passage} label={passageLabel} className="mt-3" />}
           <h2 className="mt-3 break-words text-lg font-semibold leading-relaxed sm:text-xl"><MathText text={cur.text} /></h2>
