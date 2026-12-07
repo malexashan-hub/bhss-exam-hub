@@ -206,7 +206,7 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
         <Btn variant="ghost" title="Upload a new batch of students from Excel" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" />Upload list</Btn>
         <Btn variant="ghost" title="Add one student to the school list" onClick={() => { setAdding(true); setError(""); setMessage(""); }}><UserPlus className="h-4 w-4" />Add student</Btn>
       </>}
-      {view !== "teachers" && <Btn variant="ghost" className="ml-auto" title="Print a hall roster with photos and signature lines for invigilators" onClick={() => printRoster(shown)} disabled={!shown.length}><Printer className="h-4 w-4" />Print hall roster</Btn>}
+      {view !== "teachers" && <Btn variant="ghost" className="ml-auto" title="Print a hall roster with signature lines for invigilators" onClick={() => printRoster(shown)} disabled={!shown.length}><Printer className="h-4 w-4" />Print hall roster</Btn>}
       <Btn variant="ghost" className={view === "teachers" ? "ml-auto" : ""} title="Export filtered list" onClick={exportRows} disabled={!shown.length}><Download className="h-4 w-4" />Export</Btn>
     </div>
     {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
@@ -391,16 +391,16 @@ export function RegisteredStudents({ passcode, initial, onLock }: { passcode: st
 }
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-/** Opens a printable invigilator roster (one page per class, photo, ID, signature lines) and starts printing. */
+/** Opens a printable invigilator roster (one page per class, ID, signature lines) and starts printing. */
 function printRoster(people: Person[]) {
   const groups = new Map<string, Person[]>();
   for (const p of [...people].sort((a, b) => a.name.localeCompare(b.name))) {
     const key = `Grade ${p.grade}${p.section} · ${p.stream}`;
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
-  const pages = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([title, list]) => `<section><h1>BHSSS Exam Hall Roster</h1><h2>${esc(title)} · ${list.length} students · Room ______ · Date ______</h2><table><thead><tr><th>#</th><th>Photo</th><th>Name</th><th>ID</th><th>Checked</th><th>Signature</th></tr></thead><tbody>${list.map((p, i) => `<tr><td>${i + 1}</td><td>${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : "—"}</td><td>${esc(p.name)}</td><td class="m">${esc(p.id)}</td><td>☐</td><td></td></tr>`).join("")}</tbody></table><p class="f">Invigilator: __________________ Signature: __________</p></section>`).join("");
+  const pages = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([title, list]) => `<section><header><div><h1>BHSSS Exam Hall Roster</h1><h2>${esc(title)}</h2></div><div class="meta"><span>Students: <b>${list.length}</b></span><span>Room: ________</span><span>Date: ________</span><span>Subject: ________________</span></div></header><table><colgroup><col style="width:6%"><col style="width:38%"><col style="width:18%"><col style="width:10%"><col style="width:28%"></colgroup><thead><tr><th>#</th><th>Student name</th><th>Student ID</th><th>Present</th><th>Signature</th></tr></thead><tbody>${list.map((p, i) => `<tr><td class="n">${i + 1}</td><td>${esc(p.name)}</td><td class="m">${esc(p.id)}</td><td class="c">☐</td><td></td></tr>`).join("")}</tbody></table><footer><span>Present: ______ / ${list.length}</span><span>Invigilator: ______________________</span><span>Signature: ______________</span></footer></section>`).join("");
   const w = window.open("", "_blank");
   if (!w) return;
-  w.document.write(`<!doctype html><title>Hall roster</title><style>body{font-family:sans-serif;color:#000}section{page-break-after:always}h1{font-size:18px;margin:0}h2{font-size:13px;font-weight:normal}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #444;padding:4px;text-align:left}td:last-child{width:28%}img{width:44px;height:44px;object-fit:cover}.m{font-family:monospace}.f{margin-top:16px}</style>${pages}<script>Promise.all([...document.images].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r}))).then(()=>print())<\/script>`);
+  w.document.write(`<!doctype html><title>Hall roster</title><style>@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0}section{page-break-after:always}section:last-child{page-break-after:auto}header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:3px solid #111;padding-bottom:8px;margin-bottom:12px}h1{font-size:20px;margin:0;letter-spacing:.5px}h2{font-size:14px;font-weight:600;margin:4px 0 0;color:#333}.meta{display:grid;grid-template-columns:auto auto;gap:4px 18px;font-size:12px}table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}thead th{background:#1f2937;color:#fff;font-weight:600;text-align:left;padding:7px 8px;print-color-adjust:exact}td{border:1px solid #9ca3af;padding:0 8px;height:30px;vertical-align:middle;word-break:break-word}tbody tr:nth-child(even) td{background:#f3f4f6;print-color-adjust:exact}tr{page-break-inside:avoid}.n,.c{text-align:center}.c{font-size:16px}.m{font-family:Consolas,monospace}footer{display:flex;justify-content:space-between;gap:12px;margin-top:22px;font-size:12.5px}</style>${pages}<script>print()<\/script>`);
   w.document.close();
 }

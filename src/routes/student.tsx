@@ -1,7 +1,6 @@
 import { cacheProfile, cachedProfile, clearProfile, sealedExams, sealExam, localWarningCount, type SealedExam } from "@/lib/offline-exam";
 import { useOfflineSubmissions } from "@/lib/use-offline-submissions";
 import { prepareOfflineShell } from "@/lib/offline-shell";
-import { watermarkSpot, WATERMARK_MOVE_MS } from "@/lib/exam-integrity";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -296,7 +295,7 @@ function AppRequiredBlock({ onBack, studentId, student, onUnlocked }: { onBack: 
               catch (e2) { setErr(e2 instanceof Error ? e2.message : "Could not unlock."); } finally { setBusy(false); }
             }}>
               <div className="flex items-center gap-1.5 text-sm font-semibold"><KeyRound className="h-4 w-4 text-primary" />Emergency web access for {studentId}</div>
-              <p className="text-xs text-muted-foreground">Only for phones that cannot install the app (storage full or old Android). A teacher or IT Admin types their passcode here. Fullscreen, anti-switch and watermark protections stay on.</p>
+              <p className="text-xs text-muted-foreground">Only for phones that cannot install the app (storage full or old Android). A teacher or IT Admin types their passcode here. Fullscreen and anti-switch protections stay on.</p>
               <input className="field font-mono" type="password" autoComplete="off" placeholder="Teacher or IT Admin passcode" aria-label="Teacher or IT Admin passcode" value={staffPin} onChange={(e) => setStaffPin(e.target.value)} required maxLength={200} />
               {err && <p role="alert" className="text-xs text-destructive">{err}</p>}
               <div className="flex gap-2"><Btn className="flex-1" disabled={busy || !staffPin}>{busy ? "Checking…" : "Unlock web exam"}</Btn><Btn type="button" variant="ghost" onClick={() => { setOpen(false); setErr(""); }}>Cancel</Btn></div>
@@ -477,15 +476,6 @@ function ExamLobby({ onStart, stream }: { onStart: () => void; stream: string })
 type Paper = Awaited<ReturnType<typeof studentExam>>;
 type ExamAppBridge = { lock: () => void; unlock: () => void };
 const examApp = () => (typeof window === "undefined" ? undefined : (window as unknown as { BHExamApp?: ExamAppBridge }).BHExamApp);
-
-/** Faint student ID + time that drifts across the question card, so a photographed question shows who and when. */
-function MovingWatermark({ id, name }: { id: string; name: string }) {
-  const [tick, setTick] = useState(() => Math.floor(Date.now() / WATERMARK_MOVE_MS));
-  useEffect(() => { const t = setInterval(() => setTick(Math.floor(Date.now() / WATERMARK_MOVE_MS)), 1000); return () => clearInterval(t); }, []);
-  const spot = watermarkSpot(id, tick);
-  const time = new Date(tick * WATERMARK_MOVE_MS).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return <div aria-hidden className="pointer-events-none absolute z-10 select-none whitespace-nowrap font-mono text-[11px] font-semibold text-foreground/15 transition-all duration-[2000ms]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: "rotate(-12deg)" }}>{id} · {name} · {time}</div>;
-}
 
 function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStudent; onExit: () => void; onReauth: () => void; quizId?: string | null }) {
   const loadExam = useServerFn(studentExam);
@@ -954,7 +944,6 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
       )}
       <div className="mx-auto grid max-w-6xl gap-4 px-3 py-4 sm:px-4 sm:py-6 lg:grid-cols-[1fr_260px]">
         <div className="glass relative p-4 sm:p-6">
-          <MovingWatermark id={student.id} name={student.name} />
           <div className="flex items-center justify-between text-xs text-muted-foreground"><span>Question {idx + 1} of {paper.paper.length}</span><span>{cur.marks} mark{cur.marks > 1 ? "s" : ""}</span></div>
           {cur.passage && <PassageBox key={`p-${cur.id}`} text={cur.passage} label={passageLabel} className="mt-3" />}
           <h2 className="mt-3 break-words text-lg font-semibold leading-relaxed sm:text-xl"><MathText text={cur.text} /></h2>
