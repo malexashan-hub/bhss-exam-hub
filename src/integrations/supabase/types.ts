@@ -307,6 +307,52 @@ export type Database = {
           },
         ]
       }
+      offline_exam_receipts: {
+        Row: {
+          answers: Json | null
+          attempt_id: string
+          deadline_at: string
+          id: string
+          issued_at: string
+          kind: string
+          reason: string | null
+          received_at: string | null
+          sealed_at: string | null
+          session_token: string
+          student_code: string
+          violations: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          answers?: Json | null
+          attempt_id: string
+          deadline_at: string
+          id?: string
+          issued_at?: string
+          kind: string
+          reason?: string | null
+          received_at?: string | null
+          sealed_at?: string | null
+          session_token: string
+          student_code: string
+          violations?: number | null
+        }
+        Update: {
+          answers?: Json | null
+          attempt_id?: string
+          deadline_at?: string
+          id?: string
+          issued_at?: string
+          kind?: string
+          reason?: string | null
+          received_at?: string | null
+          sealed_at?: string | null
+          session_token?: string
+          student_code?: string
+          violations?: number | null
+        }
+        Relationships: []
+      }
       question_banks: {
         Row: {
           created_at: string
@@ -933,6 +979,18 @@ export type Database = {
           p_round: number
         }
         Returns: number
+      }
+      deliver_offline_exam: {
+        Args: {
+          p_answers: Json
+          p_code: string
+          p_reason: string
+          p_receipt: string
+          p_sealed: string
+          p_token: string
+          p_violations: number
+        }
+        Returns: string
       }
       director_attempt_time: {
         Args: { p_action: string; p_attempt: string; p_minutes: number }

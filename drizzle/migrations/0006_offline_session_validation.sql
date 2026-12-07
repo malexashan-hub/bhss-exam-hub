@@ -1,0 +1,1 @@
+DO $$ DECLARE definition text; BEGIN SELECT pg_get_functiondef('public.deliver_offline_exam(uuid,text,uuid,jsonb,timestamptz,text,integer)'::regprocedure) INTO definition; definition:=replace(definition,'WHERE student_code=p_code AND session_token=p_token AND face_verified','WHERE student_code=p_code AND session_token=p_token::text AND face_verified'); EXECUTE definition; END $$;

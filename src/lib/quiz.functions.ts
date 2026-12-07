@@ -6,7 +6,7 @@ import { shuffle } from "@/lib/identity";
 import { groupByPassage } from "@/lib/paper";
 import { syncPlan } from "@/lib/room-rules";
 import { canTakeQuiz, classLabel, quizScore, QUIZ_EXTEND_MINUTES, quizShouldBlock, QUIZ_MAX_MINUTES, QUIZ_MIN_MINUTES, QUIZ_MAX_QUESTIONS, QUIZ_ENTRY_SECONDS, quizEntryState } from "@/lib/quiz-rules";
-import { teacher, student, requireExamDevice, figureLinks, validateRoomEntry, type Question } from "@/lib/exam.functions";
+import { teacher, student, requireExamDevice, figureLinks, validateRoomEntry, issueOfflineReceipt, type Question } from "@/lib/exam.functions";
 
 async function admin() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -306,13 +306,13 @@ export const studentQuizOpen = createServerFn({ method: "POST" })
       } else a = ins.data;
     }
     const { data: cfg } = await sb.from("exam_settings").select("expected_concurrency,traffic_paused").eq("id", 1).maybeSingle();
-    return { trafficPaused: !!cfg?.traffic_paused, sync: syncPlan(cfg?.expected_concurrency ?? null), attemptId: a.id, currentQuestion: a.current_question, pauseReason: null as string | null, paused: false, attemptStatus: a.status, answers: a.answers as Record<string, number>, violations: a.violations, secondsLeft: a.status === "in_progress" ? remainingSeconds(a.deadline_at) : 0, examLive: q.status === "live", title: q.title, subject: q.subject, given: q.given, practice: false, paper: await paperOf(q, st.student_code) };
+    return { offlineReceipt: await issueOfflineReceipt("quiz", a, st.student_code, data.token), trafficPaused: !!cfg?.traffic_paused, sync: syncPlan(cfg?.expected_concurrency ?? null), attemptId: a.id, currentQuestion: a.current_question, pauseReason: null as string | null, paused: false, attemptStatus: a.status, answers: a.answers as Record<string, number>, violations: a.violations, secondsLeft: a.status === "in_progress" ? remainingSeconds(a.deadline_at) : 0, examLive: q.status === "live", title: q.title, subject: q.subject, given: q.given, practice: false, paper: await paperOf(q, st.student_code) };
   });
 
 export const studentQuizSync = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => who.extend({
     quizId: z.string().uuid(), answers: z.record(z.string().max(60), z.number().int().min(0).max(3)),
-    violation: z.enum(["fullscreen", "focus"]).optional(), submit: z.boolean().optional(), connectionLost: z.boolean().optional(), current: z.number().int().min(0).max(1000).optional(),
+    localViolations: z.number().int().min(0).max(100).optional(), violation: z.enum(["fullscreen", "focus"]).optional(), submit: z.boolean().optional(), connectionLost: z.boolean().optional(), current: z.number().int().min(0).max(1000).optional(),
   }).parse(d))
   .handler(async ({ data }) => {
     const st = await student(data);
@@ -326,7 +326,7 @@ export const studentQuizSync = createServerFn({ method: "POST" })
     const left = remainingSeconds(a.deadline_at);
     if (a.status !== "in_progress") return { ...base, status: a.status, violations: a.violations, secondsLeft: 0, timeUp: false };
     const mergedAnswers = mergeAnswers(a.answers as Record<string, number>, data.answers);
-    const violations = a.violations + (data.violation ? 1 : 0);
+    const violations = Math.max(a.violations + (data.violation ? 1 : 0), data.localViolations ?? 0);
     const { score, total } = quizScore(qs(q), mergedAnswers, q.bonus_questions);
     if (quizShouldBlock(violations)) {
       await sb.from("quiz_attempts").update({ status: "blocked", answers: mergedAnswers, violations, score, total, submitted_at: now(), blocked_at: now() }).eq("id", a.id).eq("status", "in_progress");

@@ -1,3 +1,6 @@
+import { cacheProfile, cachedProfile, clearProfile, sealedExams, sealExam, localWarningCount, type SealedExam } from "@/lib/offline-exam";
+import { useOfflineSubmissions } from "@/lib/use-offline-submissions";
+import { prepareOfflineShell } from "@/lib/offline-shell";
 import { watermarkSpot, WATERMARK_MOVE_MS } from "@/lib/exam-integrity";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -74,6 +77,7 @@ function StudentPage() {
   // Hide the deployment badge on the whole student portal so it is never tapped by mistake.
   useEffect(() => {
     document.body.classList.add("student-portal");
+    void prepareOfflineShell().catch(() => {});
     return () => document.body.classList.remove("student-portal");
   }, []);
   const [student, setStudent] = useState<PublicStudent | null>(null);
@@ -84,6 +88,8 @@ function StudentPage() {
   const ping = useServerFn(studentPing);
   const leave = useServerFn(studentSignOut);
   const [notice, setNotice] = useState("");
+  const [profileOffline, setProfileOffline] = useState(false);
+  const submissions = useOfflineSubmissions(student?.id);
   // The passcode typed at sign-in stays only in memory so "My results" opens without asking again.
   const [resultPin, setResultPin] = useState("");
   const { data: pub } = usePublicState(mode !== "exam");
@@ -100,21 +106,35 @@ function StudentPage() {
   }, []);
 
   useEffect(() => {
-    const saved = readStoredSession();
-    if (!saved?.id) return;
-    login({ data: { id: saved.id, client: currentClient(), ...(saved.token ? { token: saved.token } : {}) } }).then((r) => { if (r.ok) { writeBypass(r.student.id, r.webBypassUntil); signIn(r.student); } else { clearStoredSession(); setNotice(r.error); } }).catch(() => {});
+    const restore = () => {
+      const saved = readStoredSession();
+      if (!saved?.id) return;
+      const binding = readDeviceBinding();
+      const recover = () => {
+        const cached = cachedProfile(saved.id, saved.token, binding?.id);
+        if (cached) { signIn(cached); setProfileOffline(true); }
+      };
+      if (!navigator.onLine) { recover(); return; }
+      login({ data: { id: saved.id, client: currentClient(), ...(binding ? { bound: binding } : {}), ...(saved.token ? { token: saved.token } : {}) } }).then((r) => {
+        if (r.ok) { writeBypass(r.student.id, r.webBypassUntil); signIn(r.student); setProfileOffline(false); }
+        else { clearStoredSession(); clearProfile(); setStudent(null); setNotice(r.error); }
+      }).catch(recover);
+    };
+    const down = () => setProfileOffline(true);
+    restore(); window.addEventListener("online", restore); window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", restore); window.removeEventListener("offline", down); };
   }, []);
 
   const activeTokenRef = useRef<string | undefined>(undefined);
   const signIn = (s: PublicStudent, pin = "") => {
     activeTokenRef.current = s.sessionToken;
     writeStoredSession(s.sessionToken ? { id: s.id, token: s.sessionToken } : { id: s.id });
-    setStudent(s); if (pin) setResultPin(pin); setNotice("");
+    cacheProfile(s); setProfileOffline(!navigator.onLine); setStudent(s); if (pin) setResultPin(pin); setNotice("");
   };
   const signOut = (msg = "") => {
     if (student?.sessionToken) leave({ data: { id: student.id, token: student.sessionToken } }).catch(() => {});
     activeTokenRef.current = undefined;
-    clearStoredSession(); setStudent(null); setResultPin(""); setMode("home"); setGate("choose"); setNotice(msg);
+    clearStoredSession(); clearProfile(); setStudent(null); setResultPin(""); setMode("home"); setGate("choose"); setNotice(msg);
   };
   useEffect(() => {
     if (!student?.sessionToken || mode === "exam") return;
@@ -180,13 +200,19 @@ function StudentPage() {
           <h2 className="break-words text-2xl font-bold sm:text-3xl">Welcome, {first}!</h2>
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground">{student.verified && <BadgeCheck aria-label="Face verified" className="verified-badge h-4 w-4" />}{student.id} · Grade {student.grade}{student.section} · {student.stream}</div>
         </div>
-        <Btn variant="ghost" onClick={() => signOut()}><LogOut className="h-4 w-4" />Sign out</Btn>
+        <Btn variant="ghost" disabled={submissions.pending.length > 0} onClick={() => signOut()}><LogOut className="h-4 w-4" />Sign out</Btn>
       </div>
+      {submissions.pending.length > 0 && <div role="status" className="mb-4 border border-accent/40 bg-accent/10 p-4">
+        <p className="font-semibold text-accent">Exam completed & sealed — pending upload</p>
+        <p className="mt-1 text-sm text-muted-foreground">{submissions.error || "Your answers cannot be changed. Keep this device until the upload is confirmed."}</p>
+        <Btn variant="ghost" className="mt-2" onClick={submissions.retry}>Retry upload</Btn>
+      </div>}
+      {profileOffline && <p role="status" className="mb-4 text-sm text-warning">Offline profile · Connect to start an exam, view results or download a paper.</p>}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:mb-6 sm:gap-4">
         <button onClick={() => setMode("home")} className={`tile tile-hover text-left ${mode === "home" ? "tile-active" : ""}`}><span className="tile-icon"><ClipboardList className="h-5 w-5" /></span><div className="mt-3 font-semibold">Exams</div><div className="text-sm text-muted-foreground">Scheduled tests</div></button>
         <button onClick={() => setMode("results")} className={`tile tile-hover text-left ${mode === "results" ? "tile-active" : ""}`}><span className="tile-icon"><BarChart3 className="h-5 w-5" /></span><div className="mt-3 font-semibold">My results</div><div className="text-sm text-muted-foreground">Official scorecard</div></button>
       </div>
-      {mode === "home" ? <><ClassQuizzes student={student} onStart={(id) => { setQuizId(id); setMode("exam"); }} /><ExamLobby stream={student.stream} onStart={() => setMode("exam")} /></> : <Results student={student} initialPin={resultPin} />}
+      {!profileOffline && (mode === "home" ? <><ClassQuizzes student={student} onStart={(id) => { setQuizId(id); setMode("exam"); }} /><ExamLobby stream={student.stream} onStart={() => setMode("exam")} /></> : <Results student={student} initialPin={resultPin} />)}
     </Shell>
   );
 }
@@ -470,7 +496,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   const isQuiz = !!quizId;
   const maxWarn = isQuiz ? QUIZ_MAX_WARNINGS : MAX_VIOLATIONS;
   const load = (a: { data: { name: string; id: string; token: string; room?: string } }): Promise<Paper> => quizId ? loadQuiz({ data: { ...a.data, quizId } }) : loadExam(a);
-  type SyncIn = { name: string; id: string; token: string; answers: Record<string, number>; current?: number; violation?: "fullscreen" | "focus"; submit?: boolean; connectionLost?: boolean };
+  type SyncIn = { name: string; id: string; token: string; answers: Record<string, number>; current?: number; violation?: "fullscreen" | "focus"; submit?: boolean; connectionLost?: boolean; localViolations?: number };
   type SyncOut = { pauseReason: string | null; paused: boolean; status: string; violations: number; secondsLeft: number; timeUp: boolean; trafficPaused?: boolean; review?: { score: number; total: number; correct: Record<string, number> } };
   const sync = (a: { data: SyncIn }): Promise<SyncOut> => quizId ? syncQuiz({ data: { ...a.data, quizId } }) : syncExam(a);
   const quizRequest = useServerFn(studentQuizRequest);
@@ -506,6 +532,11 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [violations, setViolations] = useState(0);
+  const violationsRef = useRef(0);
+  const [sealed, setSealed] = useState<SealedExam | null>(null);
+  const sealedRef = useRef<SealedExam | null>(null);
+  const paperRef = useRef<Paper | null>(null);
+  const finishByRef = useRef(0);
   const [left, setLeft] = useState(0);
   const [isFs, setIsFs] = useState(true);
   const [fsOk, setFsOk] = useState(true);
@@ -534,7 +565,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   const queuedRef = useRef<{ violation?: "fullscreen" | "focus"; submit?: boolean } | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Keep the published-site badge out of the timed paper, including pauses and temporary disconnections.
-  const examActive = !!paper?.paper.length && !ended;
+  const examActive = !!paper?.paper.length && !ended && !sealed;
   useEffect(() => {
     if (!examActive) return;
     document.body.classList.add("exam-active");
@@ -542,14 +573,37 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
   }, [examActive]);
   // Keep a copy on this device so a power cut or lost internet never loses answers or the current question.
   useEffect(() => {
-    if (!backupKey.current || ended) return;
-    try { localStorage.setItem(backupKey.current, JSON.stringify({ answers, idx })); } catch { /* storage full or blocked */ }
+    if (!backupKey.current || ended || sealedRef.current) return;
+    try { localStorage.setItem(backupKey.current, JSON.stringify({ answers, idx, violations: violationsRef.current })); } catch { /* storage full or blocked */ }
   }, [answers, idx, ended]);
-  useEffect(() => { if (ended && backupKey.current) try { localStorage.removeItem(backupKey.current); } catch { /* ignore */ } }, [ended]);
+  useEffect(() => { if (ended && backupKey.current && !sealedExams().some((x) => backupKey.current === `bh-exam-backup-${x.attemptId}`)) try { localStorage.removeItem(backupKey.current); } catch { /* ignore */ } }, [ended]);
   // In the school's Android app, pin the screen for the whole exam (no home, recent apps, split screen or floating apps).
-  useEffect(() => { const app = examApp(); if (!app) return; if (ended) app.unlock(); else app.lock(); return () => app.unlock(); }, [ended]);
+  useEffect(() => { const app = examApp(); if (!app) return; if (ended || sealed) app.unlock(); else app.lock(); return () => app.unlock(); }, [ended, sealed]);
+
+  const finishOffline = (reason: SealedExam["reason"]) => {
+    const p = paperRef.current;
+    if (!p?.offlineReceipt || sealedRef.current || endedRef.current || (pausedRef.current && reason !== "blocked")) return;
+    try {
+      const record = sealExam({ receipt: p.offlineReceipt, attemptId: p.attemptId, studentId: student.id, name: student.name, token: who.token, answers: answersRef.current, sealedAt: new Date(Math.min(Date.now(), finishByRef.current || Date.now())).toISOString(), reason, violations: violationsRef.current });
+      sealedRef.current = record; setSealed(record); setAskSubmit(false); setErr("");
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      void exitFullscreen();
+    } catch { setErr("Device storage is unavailable. Keep this screen open and reconnect to submit."); }
+  };
+  useEffect(() => {
+    const delivered = (e: Event) => {
+      const d = (e as CustomEvent<{ attemptId: string; status: string }>).detail;
+      if (d.attemptId !== paperRef.current?.attemptId) return;
+      sealedRef.current = null; setSealed(null);
+      endedRef.current = d.status === "blocked" ? "blocked" : "submitted"; setEnded(endedRef.current);
+    };
+    window.addEventListener("bh-seal-delivered", delivered);
+    return () => window.removeEventListener("bh-seal-delivered", delivered);
+  }, []);
 
   const push = async (extra: { violation?: "fullscreen" | "focus"; submit?: boolean } = {}, heartbeat = false) => {
+    if (sealedRef.current) return;
+    if (extra.submit && paperRef.current?.offlineReceipt) { finishOffline("submitted"); return; }
     if (endedRef.current || !backupKey.current) return; // nothing to save until the exam has loaded
     // Background status pings give way to anything already in flight; submissions and answers always go through.
     if (heartbeat && (syncingRef.current || queuedRef.current)) return;
@@ -578,7 +632,8 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
       // After any loss of contact the server freezes the timer at the last moment it heard from this device.
       const wasOffline = offlineRef.current;
       const wasGated = gatedRef.current;
-      const r = await sync({ data: { ...who, answers: answersRef.current, current: idxRef.current, ...extra, ...(wasOffline ? { connectionLost: true } : {}) } });
+      const r = await sync({ data: { ...who, answers: answersRef.current, current: idxRef.current, localViolations: violationsRef.current, ...extra, ...(wasOffline ? { connectionLost: true } : {}) } });
+      if (sealedRef.current) return; // A save started before sealing cannot reopen or overwrite completion.
       setErr(""); setSyncWarning(false); setSessionLost(false); offlineRef.current = false; setOffline(false);
       gatedRef.current = !!r.trafficPaused; setGated(!!r.trafficPaused);
       if ((wasOffline || wasGated) && !r.trafficPaused) {
@@ -586,7 +641,8 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
         if (syncedTimer.current) clearTimeout(syncedTimer.current);
         syncedTimer.current = setTimeout(() => setSynced(false), 3000);
       }
-      setViolations(r.violations); setLeft(r.secondsLeft); setPaused(r.paused); setPauseReason(r.pauseReason);
+      violationsRef.current = Math.max(violationsRef.current, r.violations);
+      setViolations(violationsRef.current); finishByRef.current = Date.now() + r.secondsLeft * 1000; setLeft(r.secondsLeft); setPaused(r.paused); setPauseReason(r.pauseReason);
       if ("review" in r && r.review) setReview(r.review);
       if (r.status !== "in_progress") {
         endedRef.current = r.status === "blocked" ? "blocked" : r.timeUp ? "timeup" : "submitted";
@@ -634,17 +690,21 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
       backupKey.current = `bh-exam-backup-${p.attemptId}`;
       planRef.current = p.sync ?? syncPlan(40);
       gatedRef.current = !!p.trafficPaused; setGated(!!p.trafficPaused);
-      let saved: { answers?: Record<string, number>; idx?: number } = {};
+      let saved: { answers?: Record<string, number>; idx?: number; violations?: number } = {};
       try { saved = JSON.parse(localStorage.getItem(backupKey.current) ?? "{}"); } catch { /* ignore */ }
       const startAt = Math.min(Math.max(0, saved.idx ?? p.currentQuestion ?? 0), Math.max(0, p.paper.length - 1));
       // Fetch every picture now so they still show if the internet drops later in the exam.
       p.paper.forEach((q) => { if (q.figureUrl) { const img = new Image(); img.src = q.figureUrl; } });
       const merged = { ...p.answers, ...(saved.answers ?? {}) };
       const hasLocalOnly = Object.entries(saved.answers ?? {}).some(([k, v]) => p.answers[k] !== v);
-      setPaper(p); setAnswers(merged); answersRef.current = merged; setIdx(startAt); setViolations(p.violations); setLeft(p.secondsLeft); setPaused(p.paused); setPauseReason(p.pauseReason);
+      paperRef.current = p; finishByRef.current = Date.now() + p.secondsLeft * 1000;
+      const pending = sealedExams().find((x) => x.attemptId === p.attemptId && x.studentId === student.id);
+      sealedRef.current = pending ?? null; setSealed(pending ?? null);
+      violationsRef.current = Math.max(p.violations, saved.violations ?? 0);
+      setPaper(p); setAnswers(merged); answersRef.current = merged; setIdx(startAt); setViolations(violationsRef.current); setLeft(p.secondsLeft); setPaused(p.paused); setPauseReason(p.pauseReason);
       const end = p.attemptStatus === "blocked" ? "blocked" : p.attemptStatus === "submitted" ? "submitted" : null;
       endedRef.current = end; setEnded(end);
-      if (!end && hasLocalOnly) setTimeout(() => { void push(); }, 400);
+      if (!end && !pending && hasLocalOnly) setTimeout(() => { void push(); }, 400);
       return p;
     });
   useEffect(() => { openExam().catch((e) => { const msg = e instanceof Error ? e.message : "Could not load the exam."; if (/room code/i.test(msg)) { setRoomNeeded(true); setErr(""); } else setErr(msg); }); }, []);
@@ -654,7 +714,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     const t = setInterval(() => { openExam().catch(() => { /* keep waiting */ }); }, 4000);
     return () => clearInterval(t);
   }, [ended]);
-  useEffect(() => { const t = setInterval(() => { if (!pausedRef.current) setLeft((l) => Math.max(0, l - 1)); }, 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(() => { if (!pausedRef.current && !endedRef.current && !sealedRef.current) setLeft(Math.max(0, Math.ceil((finishByRef.current - Date.now()) / 1000))); }, 1000); return () => clearInterval(t); }, []);
   const planRef = useRef({ heartbeatMs: HEARTBEAT_MS, jitterMs: 3000 });
   useEffect(() => {
     // Each heartbeat waits the cohort's interval plus fresh random jitter, so large classes never sync in the same instant.
@@ -663,11 +723,20 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     timer = setTimeout(tick, Math.floor(Math.random() * planRef.current.jitterMs));
     return () => { if (timer) clearTimeout(timer); };
   }, []);
-  useEffect(() => { if (paper && left === 0 && !ended && !offline) push(); }, [left, paper]);
+  useEffect(() => { if (paper && left === 0 && !ended && !paused && !sealed) { if (paper.offlineReceipt) finishOffline("timeup"); else if (!offline) void push(); } }, [left, paper, paused, ended, sealed]);
   useEffect(() => {
     // One departure = one warning: blur, tab hide and fullscreen exit fire together, so they count once until the student is fully back.
     let leftScreen = false; let last = 0;
-    const hit = (kind: "fullscreen" | "focus") => { if (endedRef.current || pausedRef.current || offlineRef.current || leftScreen || Date.now() - last < 2500) return; leftScreen = true; last = Date.now(); push({ violation: kind }); };
+    const hit = (kind: "fullscreen" | "focus") => {
+      if (endedRef.current || sealedRef.current || !paperRef.current || pausedRef.current || leftScreen || Date.now() - last < 2500) return;
+      leftScreen = true; last = Date.now();
+      if (!paperRef.current.practice) {
+        violationsRef.current = localWarningCount(0, violationsRef.current, true); setViolations(violationsRef.current);
+        try { localStorage.setItem(backupKey.current, JSON.stringify({ answers: answersRef.current, idx: idxRef.current, violations: violationsRef.current })); } catch { /* retain in memory */ }
+        if (violationsRef.current >= MAX_VIOLATIONS && paperRef.current.offlineReceipt) { finishOffline("blocked"); return; }
+      }
+      void push({ violation: kind });
+    };
     const settleBack = () => { if (!document.hidden && document.hasFocus() && (!fullscreenSupported() || inFullscreen())) leftScreen = false; };
     const blur = () => { if (!endedRef.current) setAway(true); hit("focus"); };
     const focus = () => { if (!document.hidden) setAway(false); settleBack(); };
@@ -685,16 +754,16 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     setFsOk(supported); setIsFs(!supported || inFullscreen());
     const fs = () => { const on = inFullscreen(); setIsFs(on); if (!on) hit("fullscreen"); else settleBack(); };
     // Any tap while the exam runs puts the screen straight back into fullscreen (browsers only allow this from a tap).
-    const back = () => { if (supported && !endedRef.current && !inFullscreen()) enterFullscreen(); };
+    const back = () => { if (supported && !endedRef.current && !sealedRef.current && !inFullscreen()) enterFullscreen(); };
     window.addEventListener("blur", blur); window.addEventListener("focus", focus); window.addEventListener("resize", resize); document.addEventListener("visibilitychange", vis);
     FULLSCREEN_EVENTS.forEach((n) => document.addEventListener(n, fs));
     document.addEventListener("pointerdown", back, true);
     // Block copy / select-all / print / save shortcuts while the exam runs.
     // Also blocks developer tools (F12, Ctrl+Shift+I/J/C), the Super/Windows key and Alt system shortcuts on desktops (Linux included).
-    const keys = (e: KeyboardEvent) => { if (!endedRef.current && isBlockedExamKey(e)) { e.preventDefault(); e.stopPropagation(); } };
+    const keys = (e: KeyboardEvent) => { if (!endedRef.current && !sealedRef.current && isBlockedExamKey(e)) { e.preventDefault(); e.stopPropagation(); } };
     document.addEventListener("keydown", keys, true);
     // No right-click / long-press menu, so browser "Ask AI" and search lookups cannot open on a question.
-    const noMenu = (e: Event) => { if (!endedRef.current) e.preventDefault(); };
+    const noMenu = (e: Event) => { if (!endedRef.current && !sealedRef.current) e.preventDefault(); };
     document.addEventListener("contextmenu", noMenu, true); document.addEventListener("dragstart", noMenu, true);
     return () => {
       document.removeEventListener("keydown", keys, true);
@@ -718,6 +787,16 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
     catch (e) { setHelp("idle"); setErr(e instanceof Error ? e.message : "Could not send your help request. Raise your hand."); }
   };
 
+  if (sealed) return (
+    <div className="flex min-h-screen items-center justify-center p-4">
+      <div className="glass w-full max-w-md p-8 text-center" role="status">
+        <ShieldCheck className="mx-auto h-12 w-12 text-accent" />
+        <h1 className="mt-4 text-2xl font-bold">{sealed.reason === "blocked" ? "Exam locked — pending upload" : "Exam completed & sealed"}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Your answers are locked on this device. Pending upload — reconnect and keep the app open until confirmation.</p>
+        <Btn className="mt-6" onClick={onExit}>Back to portal</Btn>
+      </div>
+    </div>
+  );
   // Practice: the score and every right answer show straight after submitting, and the student can try again.
   if (ended && review && paper) return (
     <div className="mx-auto max-w-3xl space-y-4 p-4">
@@ -884,7 +963,7 @@ function Exam({ student, onExit, onReauth, quizId = null }: { student: PublicStu
             {cur.choices.map((c, k) => {
               const sel = answers[cur.id] === c.value;
               return (
-                <button key={c.value} onClick={() => { const next = { ...answers, [cur.id]: c.value }; answersRef.current = next; setAnswers(next); scheduleAnswerSync(); }} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition sm:p-4 ${sel ? "border-primary bg-primary/10 glow" : "border-border hover:border-primary/50"}`}>
+                <button key={c.value} onClick={() => { if (sealedRef.current || endedRef.current || pausedRef.current) return; const next = { ...answers, [cur.id]: c.value }; answersRef.current = next; try { localStorage.setItem(backupKey.current, JSON.stringify({ answers: next, idx: idxRef.current, violations: violationsRef.current })); } catch { setErr("Device storage unavailable — keep the app open."); } setAnswers(next); scheduleAnswerSync(); }} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition sm:p-4 ${sel ? "border-primary bg-primary/10 glow" : "border-border hover:border-primary/50"}`}>
                   <span className={`flex h-8 w-8 items-center justify-center rounded-lg font-mono text-sm ${sel ? "bg-primary text-primary-foreground" : "bg-muted"}`}>{"ABCD"[k]}</span>
                   <span className="min-w-0 flex-1"><MathText text={c.label ?? ""} /></span>
                 </button>

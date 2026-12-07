@@ -1,0 +1,1 @@
+DO $$ DECLARE definition text; BEGIN SELECT pg_get_functiondef('public.deliver_offline_exam(uuid,text,uuid,jsonb,timestamptz,text,integer)'::regprocedure) INTO definition; definition:=replace(definition,'''Offline completion received; ''+0::text','''Offline completion received'''); EXECUTE definition; END $$;

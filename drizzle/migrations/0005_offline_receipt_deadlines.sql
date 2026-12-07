@@ -1,0 +1,5 @@
+CREATE OR REPLACE FUNCTION public.offline_receipt_deadline() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN IF NEW.deadline_at IS DISTINCT FROM OLD.deadline_at THEN UPDATE public.offline_exam_receipts SET deadline_at=NEW.deadline_at WHERE attempt_id=NEW.id AND kind=CASE WHEN TG_TABLE_NAME='exam_attempts' THEN 'exam' ELSE 'quiz' END AND received_at IS NULL; END IF; RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION public.offline_receipt_deadline() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.offline_receipt_deadline() TO service_role;
+CREATE TRIGGER exam_offline_deadline AFTER UPDATE OF deadline_at ON public.exam_attempts FOR EACH ROW EXECUTE FUNCTION public.offline_receipt_deadline();
+CREATE TRIGGER quiz_offline_deadline AFTER UPDATE OF deadline_at ON public.quiz_attempts FOR EACH ROW EXECUTE FUNCTION public.offline_receipt_deadline();

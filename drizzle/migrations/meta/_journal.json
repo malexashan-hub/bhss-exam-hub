@@ -22,6 +22,41 @@
       "when": 1796253994753,
       "tag": "0002_offline_exam_never_freezes",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796628711637,
+      "tag": "0003_offline_submission_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796628722607,
+      "tag": "0004_offline_receipt_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796628866938,
+      "tag": "0005_offline_receipt_deadlines",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796628895739,
+      "tag": "0006_offline_session_validation",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796629247776,
+      "tag": "0007_offline_completion_integrity_events",
+      "breakpoints": true
     }
   ]
 }

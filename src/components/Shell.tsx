@@ -1,5 +1,5 @@
 import { DesktopDownloads } from "@/components/DesktopDownloads";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Crown, Cpu, BookOpen, GraduationCap, MessageCircle, BadgeCheck, Smartphone, WifiOff, RefreshCw, Share, Download } from "lucide-react";
 import { APP_DOWNLOAD_PATH } from "@/lib/telegram-bot";
@@ -128,6 +128,7 @@ export function AppUpdateGate() {
 
 /** Clean offline overlay shown across non-exam screens whenever the device loses internet connection. */
 export function OfflineNotice() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [offline, setOffline] = useState(false);
   const [checking, setChecking] = useState(false);
   useEffect(() => {
@@ -137,7 +138,8 @@ export function OfflineNotice() {
     window.addEventListener("online", sync);
     return () => { window.removeEventListener("offline", sync); window.removeEventListener("online", sync); };
   }, []);
-  if (!offline) return null;
+  // The student portal owns offline profiles, timed papers and sealed completion screens.
+  if (!offline || pathname === "/student") return null;
   const retry = async () => {
     setChecking(true);
     try {

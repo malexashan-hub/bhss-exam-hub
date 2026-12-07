@@ -460,6 +460,16 @@ export async function validateRoomEntry(st: { grade: string; section: string }, 
     throw new Error(room ? "Wrong room code for your section. Try again." : "Enter your section's 4-digit room code.");
   }
 }
+/** Only issued after online session/device/room verification. */
+export async function issueOfflineReceipt(kind: "exam" | "quiz", attempt: { id: string; deadline_at: string | null; status: string }, code: string, token: string) {
+  if (attempt.status !== "in_progress" || !attempt.deadline_at) return null;
+  const sb = await admin();
+  const { data: existing } = await sb.from("offline_exam_receipts").select("id,deadline_at,session_token,received_at").eq("attempt_id", attempt.id).eq("kind", kind).maybeSingle();
+  if (existing && Date.parse(existing.deadline_at) === Date.parse(attempt.deadline_at) && existing.session_token === token) return existing.id;
+  const { data: receipt, error } = await sb.from("offline_exam_receipts").upsert({ id: crypto.randomUUID(), attempt_id: attempt.id, kind, student_code: code, session_token: token, deadline_at: attempt.deadline_at, issued_at: now(), received_at: null, answers: null, sealed_at: null, reason: null, violations: null }, { onConflict: "attempt_id,kind" }).select("id").single();
+  if (error || !receipt) throw new Error("Could not prepare offline completion. Please retry before starting.");
+  return receipt.id;
+}
 export const studentExam = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => who.extend({ room: z.string().max(4).optional() }).parse(d))
   .handler(async ({ data }) => {
@@ -502,13 +512,13 @@ export const studentExam = createServerFn({ method: "POST" })
       id: q.id, text: q.text, marks: q.marks, passage: q.passage ?? null, figureUrl: q.figure ? links[q.figure] ?? null : null,
       choices: shuffle([0, 1, 2, 3], st.student_code + q.id + s.current_round).map((orig) => ({ value: orig, label: q.options[orig] })),
     }));
-    return { trafficPaused: s.traffic_paused, sync: syncPlan(s.expected_concurrency), attemptId: att.id, currentQuestion: att.current_question, pauseReason: att.pause_reason, paused: !!att.paused_at && att.status === "in_progress", attemptStatus: att.status, answers: att.answers as Record<string, number>, violations: att.violations, secondsLeft: left, examLive: s.exam_live, title: bank.title, subject: bank.subject, given: bank.given ?? null, practice: att.practice, paper };
+    return { offlineReceipt: att.practice ? null : await issueOfflineReceipt("exam", att, st.student_code, data.token), trafficPaused: s.traffic_paused, sync: syncPlan(s.expected_concurrency), attemptId: att.id, currentQuestion: att.current_question, pauseReason: att.pause_reason, paused: !!att.paused_at && att.status === "in_progress", attemptStatus: att.status, answers: att.answers as Record<string, number>, violations: att.violations, secondsLeft: left, examLive: s.exam_live, title: bank.title, subject: bank.subject, given: bank.given ?? null, practice: att.practice, paper };
   });
 
 export const studentSync = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => who.extend({
     answers: z.record(z.string().max(60), z.number().int().min(0).max(3)),
-    violation: z.enum(["fullscreen", "focus"]).optional(), submit: z.boolean().optional(), connectionLost: z.boolean().optional(), current: z.number().int().min(0).max(1000).optional(),
+    localViolations: z.number().int().min(0).max(100).optional(), violation: z.enum(["fullscreen", "focus"]).optional(), submit: z.boolean().optional(), connectionLost: z.boolean().optional(), current: z.number().int().min(0).max(1000).optional(),
   }).parse(d))
   .handler(async ({ data }) => {
     const st = await student(data);
@@ -528,9 +538,9 @@ export const studentSync = createServerFn({ method: "POST" })
     const trafficPaused = s.traffic_paused;
     if (att.status !== "in_progress") return { pauseReason: null, paused: false, status: att.status, violations: att.violations, secondsLeft: left, examLive: s.exam_live, timeUp: false, trafficPaused };
     const mergedAnswers = mergeAnswers(att.answers as Record<string, number>, data.answers);
-    let violations = att.violations;
+    let violations = Math.max(att.violations, data.localViolations ?? 0);
     if (data.violation && !paused) {
-      violations += 1;
+      violations = Math.max(att.violations + 1, data.localViolations ?? 0);
       if (!att.practice) await sb.from("exam_events").insert({ kind: "violation", student_code: st.student_code, round: s.current_round, message: `${st.full_name} ${data.violation === "fullscreen" ? "left fullscreen" : "switched away from the exam"} (${violations})` });
     }
     if (data.connectionLost && !att.practice) {
