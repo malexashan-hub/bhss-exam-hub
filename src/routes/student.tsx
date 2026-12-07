@@ -1,4 +1,4 @@
-import { cacheProfile, cachedProfile, clearProfile, sealedExams, sealExam, localWarningCount, type SealedExam } from "@/lib/offline-exam";
+import { cacheProfile, clearProfile, sealedExams, sealExam, localWarningCount, type SealedExam } from "@/lib/offline-exam";
 import { useOfflineSubmissions } from "@/lib/use-offline-submissions";
 import { prepareOfflineShell } from "@/lib/offline-shell";
 import { createFileRoute } from "@tanstack/react-router";
@@ -15,6 +15,7 @@ import { HEARTBEAT_MS, HELP_COOLDOWN_SEC, ANSWER_SYNC_DEBOUNCE_MS } from "@/lib/
 import { enterFullscreen, exitFullscreen, inFullscreen, fullscreenSupported, FULLSCREEN_EVENTS } from "@/lib/fullscreen";
 import { usePublicState } from "@/lib/live";
 import { studentExam, studentSync, studentFlag, studentResults, studentHelp } from "@/lib/exam.functions";
+import { ResultDownloads } from "@/components/ResultDownloads";
 import { studentQuizOpen, studentQuizSync, studentQuizRequest } from "@/lib/quiz.functions";
 import { QUIZ_MAX_WARNINGS } from "@/lib/quiz-rules";
 import { MAX_VIOLATIONS } from "@/lib/identity";
@@ -109,10 +110,8 @@ function StudentPage() {
       const saved = readStoredSession();
       if (!saved?.id) return;
       const binding = readDeviceBinding();
-      const recover = () => {
-        const cached = cachedProfile(saved.id, saved.token, binding?.id);
-        if (cached) { signIn(cached); setProfileOffline(true); }
-      };
+      // Sign-in is online only: the server must confirm the session and device binding every time.
+      const recover = () => setNotice("Connect to the internet to sign in. Sign-in needs the school server to check your device.");
       if (!navigator.onLine) { recover(); return; }
       login({ data: { id: saved.id, client: currentClient(), ...(binding ? { bound: binding } : {}), ...(saved.token ? { token: saved.token } : {}) } }).then((r) => {
         if (r.ok) { writeBypass(r.student.id, r.webBypassUntil); signIn(r.student); setProfileOffline(false); }
@@ -1040,6 +1039,7 @@ function Results({ student, initialPin = "" }: { student: PublicStudent; initial
           <div className="text-sm text-muted-foreground">Total</div><div className="font-display text-2xl font-bold">{total}/{max || 0}</div><div className="text-sm text-primary">{max ? ((total / max) * 100).toFixed(1) : "0.0"}%</div>
         </div>
       </div>
+      <ResultDownloads student={student} pin={pin} round={data.round} subjects={taken} scores={mine} total={total} max={max} />
     </div>
   );
 }

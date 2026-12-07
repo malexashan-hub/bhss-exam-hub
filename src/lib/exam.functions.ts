@@ -636,6 +636,31 @@ export const studentResults = createServerFn({ method: "POST" })
     return { published: true as const, locked: null, rounds, round, subjects: subjectsFor(st.stream, s.sat_enabled || "SAT" in scores), scores };
   });
 
+/** A student's own marked papers for one published round: each question, their choice and the right answer. Same passcode gate as results. */
+export const studentReview = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => who.extend({ round: z.number().int().min(1), pin: z.string().max(10) }).parse(d))
+  .handler(async ({ data }) => {
+    const st = await student(data);
+    const s = await settings();
+    if (!s.results_published) throw new Error("Results have not been published yet.");
+    const sb = await admin();
+    const { data: pinRow } = await sb.from("registered_students").select("results_pin_hash").eq("id", st.id).single();
+    if (!RESULT_PIN.test(data.pin) || !pinRow?.results_pin_hash || pinRow.results_pin_hash !== await hashResultPin(st.student_code, data.pin)) throw new Error("Wrong result passcode.");
+    const { data: hidden } = await sb.from("exam_rounds").select("round").eq("round", data.round).not("archived_at", "is", null).maybeSingle();
+    if (hidden) return { papers: [] };
+    const { data: results } = await sb.from("round_results").select("subject").eq("student_code", st.student_code).eq("round", data.round);
+    const graded = new Set((results ?? []).map((r) => r.subject));
+    const { data: atts } = await sb.from("exam_attempts").select("bank_id,answers,status").eq("student_code", st.student_code).eq("round", data.round).eq("practice", false).neq("status", "in_progress");
+    const ids = [...new Set((atts ?? []).map((a) => a.bank_id))];
+    if (!ids.length) return { papers: [] };
+    const { data: banks } = await sb.from("question_banks").select("id,subject,title,questions").in("id", ids);
+    const papers = (banks ?? []).filter((b) => graded.has(b.subject)).map((b) => {
+      const answers = ((atts ?? []).find((a) => a.bank_id === b.id)?.answers ?? {}) as Record<string, number>;
+      return { subject: b.subject, title: b.title, questions: (b.questions as Question[]).map((q) => ({ id: q.id, text: q.text, passage: q.passage ?? null, options: q.options, answer: q.answer, marks: q.marks, mine: typeof answers[q.id] === "number" ? answers[q.id]! : null, unit: q.unit ?? null, explanation: q.explanation ?? null })) };
+    });
+    return { papers };
+  });
+
 export const directorRemove = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ passcode: pass, alertId: z.string().uuid().optional(), round: z.number().int().min(1).optional(), allAlerts: z.literal(true).optional() }).refine(d => [!!d.alertId, !!d.round, !!d.allAlerts].filter(Boolean).length === 1, "Choose an alert or round.").parse(d))
   .handler(async ({ data }) => {
